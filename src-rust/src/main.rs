@@ -35,7 +35,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.7.7-rust";
+const VERSION: &str = "0.7.8-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -1420,6 +1420,123 @@ fn save_session(s: &Session) {
 }
 
 // ---------------------------------------------------------------------- app
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NavAction {
+    Top,
+    Bottom,
+    PageUp,
+    PageDown,
+}
+
+fn classify_nav_key(
+    key: egui::Key,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    editor_focused: bool,
+) -> Option<NavAction> {
+    if alt {
+        return None;
+    }
+    match key {
+        egui::Key::PageUp if shift && !ctrl => Some(NavAction::Top),
+        egui::Key::PageDown if shift && !ctrl => Some(NavAction::Bottom),
+        egui::Key::PageUp if !shift && !ctrl => Some(NavAction::PageUp),
+        egui::Key::PageDown if !shift && !ctrl => Some(NavAction::PageDown),
+        egui::Key::Home if !editor_focused && !shift => Some(NavAction::Top),
+        egui::Key::End if !editor_focused && !shift => Some(NavAction::Bottom),
+        _ => None,
+    }
+}
+
+fn detect_nav_action(ctx: &egui::Context, editor_focused: bool, suppress: bool) -> Option<NavAction> {
+    if suppress {
+        return None;
+    }
+    ctx.input(|i| {
+        for ev in &i.events {
+            if let egui::Event::Key { key, pressed: true, modifiers, .. } = ev {
+                let shift = modifiers.shift || i.modifiers.shift;
+                let ctrl = modifiers.ctrl || i.modifiers.ctrl;
+                let alt = modifiers.alt || i.modifiers.alt;
+                if let Some(act) = classify_nav_key(*key, shift, ctrl, alt, editor_focused) {
+                    return Some(act);
+                }
+            }
+        }
+        None
+    })
+}
+
+pub(crate) fn compute_scroll_target_y(
+    action: NavAction,
+    cur_y: f32,
+    max_scroll_y: f32,
+    view_h: f32,
+    overlap: f32,
+) -> f32 {
+    let max_y = max_scroll_y.max(0.0);
+    let step = (view_h - overlap).max(view_h * 0.85).max(60.0);
+    match action {
+        NavAction::Top => 0.0,
+        NavAction::Bottom => max_y,
+        NavAction::PageUp => (cur_y - step).clamp(0.0, max_y),
+        NavAction::PageDown => (cur_y + step).clamp(0.0, max_y),
+    }
+}
+
+fn compute_editor_nav_target(
+    action: NavAction,
+    cur_y: f32,
+    max_scroll_y: f32,
+    view_h: f32,
+    row_h: f32,
+    galley: &egui::Galley,
+    cursor_range: Option<egui::text::CursorRange>,
+    total_chars: usize,
+) -> (f32, usize) {
+    let max_y = max_scroll_y.max(0.0);
+    let page_step = (view_h - row_h * 2.0).max(row_h * 3.0).max(60.0);
+    match action {
+        NavAction::Top => (0.0, 0),
+        NavAction::Bottom => (max_y, total_chars),
+        NavAction::PageUp => {
+            if cur_y <= 0.5 {
+                (0.0, 0)
+            } else {
+                let ny = (cur_y - page_step).max(0.0);
+                let cur_pos = cursor_range
+                    .map(|cr| galley.pos_from_cursor(&cr.primary).min.to_vec2())
+                    .unwrap_or(egui::Vec2::ZERO);
+                let rel_y = (cur_pos.y - cur_y).clamp(0.0, (view_h - row_h).max(0.0));
+                let idx = galley
+                    .cursor_from_pos(egui::vec2(cur_pos.x, ny + rel_y))
+                    .ccursor
+                    .index
+                    .min(total_chars);
+                (ny, idx)
+            }
+        }
+        NavAction::PageDown => {
+            if cur_y >= max_y - 0.5 {
+                (max_y, total_chars)
+            } else {
+                let ny = (cur_y + page_step).min(max_y);
+                let cur_pos = cursor_range
+                    .map(|cr| galley.pos_from_cursor(&cr.primary).min.to_vec2())
+                    .unwrap_or(egui::Vec2::ZERO);
+                let rel_y = (cur_pos.y - cur_y).clamp(0.0, (view_h - row_h).max(0.0));
+                let idx = galley
+                    .cursor_from_pos(egui::vec2(cur_pos.x, ny + rel_y))
+                    .ccursor
+                    .index
+                    .min(total_chars);
+                (ny, idx)
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum ViewMode {
     Edit,
@@ -1481,6 +1598,11 @@ struct App {
     pv_last_y: f32,
     ed_max_y: f32,
     pv_max_y: f32,
+    ed_scrollable_y: f32,
+    pv_scrollable_y: f32,
+    start_last_y: f32,
+    start_scrollable_y: f32,
+    pending_ed_y: Option<f32>,
     pending_ed_ratio: Option<f32>,
     pending_pv_ratio: Option<f32>,
 }
@@ -1536,6 +1658,11 @@ impl App {
             pv_last_y: 0.0,
             ed_max_y: 1.0,
             pv_max_y: 1.0,
+            ed_scrollable_y: 0.0,
+            pv_scrollable_y: 0.0,
+            start_last_y: 0.0,
+            start_scrollable_y: 0.0,
+            pending_ed_y: None,
             pending_ed_ratio: None,
             pending_pv_ratio: None,
         };
@@ -2976,6 +3103,20 @@ impl eframe::App for App {
         let show_editor = matches!(self.view, ViewMode::Edit | ViewMode::Split);
         let show_preview = matches!(self.view, ViewMode::Preview | ViewMode::Split);
 
+        let modal_open = self.cmd_open || self.dialog.is_some() || self.close_req.is_some();
+        let active_editor_id = self.docs.get(self.active).map(|d| egui::Id::new(("md-editor", d.id)));
+        let focused_id = ctx.memory(|m| m.focused());
+        let editor_focused = active_editor_id.is_some() && focused_id == active_editor_id;
+        let other_input_focused = ctx.wants_keyboard_input() && !editor_focused;
+        let nav_action = detect_nav_action(ctx, editor_focused, modal_open || other_input_focused);
+        let (ed_nav, pv_nav) = if show_editor && (!show_preview || editor_focused) {
+            (nav_action, None)
+        } else if show_preview {
+            (None, nav_action)
+        } else {
+            (None, None)
+        };
+
         let editor_ui = |app: &mut App, ui: &mut egui::Ui| {
             let Some(active_id) = app.docs.get(app.active).map(|d| d.id) else { return };
             // Co chu de layouter biet co chu hien tai (zoom noi dung)
@@ -3009,14 +3150,17 @@ impl eframe::App for App {
             let ez = app.zoom;
             let mut menu_goto: Option<(usize, usize)> = None;
             let ed_wrap = app.word_wrap;
-            let synced_from_pv_y = if let Some(y) = scroll_y {
-                Some(y)
+            let (applied_ed_y, suppress_pv_sync) = if let Some(y) = scroll_y {
+                (Some(y), true)
+            } else if let Some(y) = app.pending_ed_y.take() {
+                (Some(y), false)
             } else if let Some(r) = app.pending_ed_ratio.take() {
-                Some((r * app.ed_max_y).max(0.0))
+                (Some((r * app.ed_max_y).max(0.0)), true)
             } else {
-                None
+                (None, false)
             };
-            let mut ed_scroll_res: Option<(f32, f32)> = None;
+            let mut ed_scroll_res: Option<(f32, f32, f32)> = None;
+            let mut ed_next_y: Option<f32> = None;
             {
                 let Some(doc) = app.docs.get_mut(app.active) else { return };
                 let saved_sel = (doc.sel_start, doc.sel_end);
@@ -3040,10 +3184,11 @@ impl eframe::App for App {
                     .id_salt(("editor-scroll", active_id))
                     .max_height(view_h)
                     .auto_shrink([false, false]);
-                if let Some(y) = synced_from_pv_y {
+                if let Some(y) = applied_ed_y {
                     scroll = scroll.scroll_offset(egui::Vec2::new(0.0, y));
                 }
                 let mut gutter: Option<(Arc<egui::Galley>, egui::Pos2)> = None;
+                let mut te_nav_state = None;
                 ui.allocate_ui_with_layout(
                     egui::vec2(view_w, view_h),
                     egui::Layout::left_to_right(egui::Align::TOP),
@@ -3151,11 +3296,44 @@ impl eframe::App for App {
                             }
                         }
                         gutter = Some((out.galley.clone(), out.galley_pos));
+                        te_nav_state = Some((
+                            out.galley.clone(),
+                            out.cursor_range,
+                            out.state.clone(),
+                            out.response.id,
+                            out.response.has_focus(),
+                        ));
                     });
-                    ed_scroll_res = Some((
-                        scroll_out.state.offset.y,
-                        (scroll_out.content_size.y - scroll_out.inner_rect.height()).max(1.0),
-                    ));
+                    let cur_ed_y = scroll_out.state.offset.y;
+                    let ed_view_h = scroll_out.inner_rect.height();
+                    let ed_scrollable = (scroll_out.content_size.y - ed_view_h).max(0.0);
+                    let ed_max = ed_scrollable.max(1.0);
+                    if let Some(act) = ed_nav {
+                        if let Some((galley, cursor_range, mut st, te_id, has_focus)) = te_nav_state.take() {
+                            let target_y = if has_focus {
+                                let (ny, new_idx) = compute_editor_nav_target(
+                                    act,
+                                    cur_ed_y,
+                                    ed_scrollable,
+                                    ed_view_h,
+                                    row_h,
+                                    &galley,
+                                    cursor_range,
+                                    total_chars,
+                                );
+                                st.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(new_idx))));
+                                st.store(ui.ctx(), te_id);
+                                doc.cursor_char = new_idx;
+                                doc.sel_start = new_idx;
+                                doc.sel_end = new_idx;
+                                ny
+                            } else {
+                                compute_scroll_target_y(act, cur_ed_y, ed_scrollable, ed_view_h, row_h * 2.0)
+                            };
+                            ed_next_y = Some(target_y);
+                        }
+                    }
+                    ed_scroll_res = Some((cur_ed_y, ed_max, ed_scrollable));
                     // ---- ve so dong theo dung vi tri tung dong cua khung soan thao ----
                     if let Some((galley, gpos)) = gutter.take() {
                         let painter = ui.painter_at(gre);
@@ -3188,13 +3366,25 @@ impl eframe::App for App {
                     }
                     });
             }
-            if let Some((ed_y, ed_max)) = ed_scroll_res {
+            if let Some((ed_y, ed_max, ed_scrollable)) = ed_scroll_res {
                 app.ed_max_y = ed_max;
-                if synced_from_pv_y.is_none() && app.sync_scroll && matches!(app.view, ViewMode::Split) && (ed_y - app.ed_last_y).abs() > 0.5 {
+                app.ed_scrollable_y = ed_scrollable;
+                if !suppress_pv_sync && app.sync_scroll && matches!(app.view, ViewMode::Split) && (ed_y - app.ed_last_y).abs() > 0.5 {
                     app.pending_pv_ratio = Some((ed_y / ed_max).clamp(0.0, 1.0));
                     ui.ctx().request_repaint();
                 }
                 app.ed_last_y = ed_y;
+            }
+            if let Some(ny) = ed_next_y {
+                app.pending_ed_y = Some(ny);
+                if app.sync_scroll && matches!(app.view, ViewMode::Split) {
+                    if let Some(act) = ed_nav {
+                        if matches!(act, NavAction::Top | NavAction::Bottom) && (ny - app.ed_last_y).abs() <= 0.5 {
+                            app.pending_pv_ratio = Some(if act == NavAction::Top { 0.0 } else { 1.0 });
+                        }
+                    }
+                }
+                ui.ctx().request_repaint();
             }
             if let Some((a, b)) = menu_goto {
                 app.find_goto = Some((active_id, a, b));
@@ -3237,10 +3427,11 @@ impl eframe::App for App {
                 });
                 if let Some((doc_dir, ast, empty_start)) = info {
                     if empty_start {
-                        self.ui_start_page(ui);
+                        self.ui_start_page(ui, pv_nav);
                         return;
                     }
                     let active_doc_id = self.docs.get(self.active).map(|d| d.id).unwrap_or(0);
+                    let pv_scroll_id = ui.make_persistent_id(("preview-scroll", active_doc_id));
                     let mut pv_scroll = egui::ScrollArea::vertical()
                         .id_salt(("preview-scroll", active_doc_id))
                         .auto_shrink([false, false]);
@@ -3248,6 +3439,14 @@ impl eframe::App for App {
                         let target_y = (r * self.pv_max_y).max(0.0);
                         pv_scroll = pv_scroll.scroll_offset(egui::Vec2::new(0.0, target_y));
                         true
+                    } else if let Some(act) = pv_nav {
+                        let cur_y = egui::scroll_area::State::load(ctx, pv_scroll_id)
+                            .map(|s| s.offset.y)
+                            .unwrap_or(self.pv_last_y);
+                        let view_h = ui.available_height().max(60.0);
+                        let target_y = compute_scroll_target_y(act, cur_y, self.pv_scrollable_y, view_h, 48.0);
+                        pv_scroll = pv_scroll.scroll_offset(egui::Vec2::new(0.0, target_y));
+                        false
                     } else {
                         false
                     };
@@ -3274,7 +3473,9 @@ impl eframe::App for App {
                                 });
                         });
                     let pv_y = pv_out.state.offset.y;
-                    let pv_max = (pv_out.content_size.y - pv_out.inner_rect.height()).max(1.0);
+                    let pv_scrollable = (pv_out.content_size.y - pv_out.inner_rect.height()).max(0.0);
+                    let pv_max = pv_scrollable.max(1.0);
+                    self.pv_scrollable_y = pv_scrollable;
                     self.pv_max_y = pv_max;
                     if !synced_from_ed && self.sync_scroll && matches!(self.view, ViewMode::Split) && (pv_y - self.pv_last_y).abs() > 0.5 {
                         self.pending_ed_ratio = Some((pv_y / pv_max).clamp(0.0, 1.0));
@@ -3565,5 +3766,241 @@ Doan cuoi cung phai luon wrap gon trong chieu rong giay, khong bi keo phinh theo
                 "panel_w={panel_w}: ScrollArea content_w={content_w} > expected_vw={expected_vw}"
             );
         }
+    }
+
+    #[test]
+    fn nav_key_classification() {
+        // Xem truoc / khong focus khung soan thao
+        assert_eq!(classify_nav_key(egui::Key::Home, false, false, false, false), Some(NavAction::Top));
+        assert_eq!(classify_nav_key(egui::Key::End, false, false, false, false), Some(NavAction::Bottom));
+        assert_eq!(classify_nav_key(egui::Key::PageUp, false, false, false, false), Some(NavAction::PageUp));
+        assert_eq!(classify_nav_key(egui::Key::PageDown, false, false, false, false), Some(NavAction::PageDown));
+        assert_eq!(classify_nav_key(egui::Key::PageUp, true, false, false, false), Some(NavAction::Top));
+        assert_eq!(classify_nav_key(egui::Key::PageDown, true, false, false, false), Some(NavAction::Bottom));
+
+        // Khi dang focus khung soan thao: Home/End nhuong cho TextEdit (dau/cuoi dong),
+        // PageUp/PageDown va Shift+PageUp/PageDown van hoat dong
+        assert_eq!(classify_nav_key(egui::Key::Home, false, false, false, true), None);
+        assert_eq!(classify_nav_key(egui::Key::End, false, false, false, true), None);
+        assert_eq!(classify_nav_key(egui::Key::PageUp, false, false, false, true), Some(NavAction::PageUp));
+        assert_eq!(classify_nav_key(egui::Key::PageDown, false, false, false, true), Some(NavAction::PageDown));
+        assert_eq!(classify_nav_key(egui::Key::PageUp, true, false, false, true), Some(NavAction::Top));
+        assert_eq!(classify_nav_key(egui::Key::PageDown, true, false, false, true), Some(NavAction::Bottom));
+
+        // To hop Alt/Ctrl+PageUp khong bi chan nham
+        assert_eq!(classify_nav_key(egui::Key::PageUp, false, false, true, false), None);
+        assert_eq!(classify_nav_key(egui::Key::PageUp, false, true, false, false), None);
+    }
+
+    #[test]
+    fn scroll_target_calculation() {
+        assert_eq!(compute_scroll_target_y(NavAction::Top, 420.0, 1200.0, 400.0, 48.0), 0.0);
+        assert_eq!(compute_scroll_target_y(NavAction::Bottom, 420.0, 1200.0, 400.0, 48.0), 1200.0);
+        let down = compute_scroll_target_y(NavAction::PageDown, 100.0, 1200.0, 400.0, 48.0);
+        assert!((down - 452.0).abs() < 0.01, "down={down}");
+        let up = compute_scroll_target_y(NavAction::PageUp, 452.0, 1200.0, 400.0, 48.0);
+        assert!((up - 100.0).abs() < 0.01, "up={up}");
+        // Tai lieu ngan khong can cuon
+        assert_eq!(compute_scroll_target_y(NavAction::Bottom, 0.0, 0.0, 400.0, 48.0), 0.0);
+        assert_eq!(compute_scroll_target_y(NavAction::PageDown, 0.0, 0.0, 400.0, 48.0), 0.0);
+    }
+
+    #[test]
+    fn preview_scroll_keyboard_navigation() {
+        let mut md = String::new();
+        for i in 1..=120 {
+            md.push_str(&format!("## Muc {i}\n\nDoan van thu {i} de kiem tra cuon trang xem truoc.\n\n"));
+        }
+        let ast = parse_markdown(&md);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut cache = ImgCache::new();
+        let mut actions = Vec::new();
+        let mut pv_last_y = 0.0_f32;
+        let mut pv_scrollable_y = 0.0_f32;
+
+        let mut run_step = |ctx: &egui::Context,
+                            key_ev: Option<(egui::Key, bool)>,
+                            pv_last_y: &mut f32,
+                            pv_scrollable_y: &mut f32| {
+            let events = match key_ev {
+                Some((key, shift)) => vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers { shift, ..Default::default() },
+                }],
+                None => vec![],
+            };
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                let nav = detect_nav_action(ctx, false, false);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let scroll_id = ui.make_persistent_id("test-pv-nav");
+                    let mut pv = egui::ScrollArea::vertical()
+                        .id_salt("test-pv-nav")
+                        .auto_shrink([false, false]);
+                    if let Some(act) = nav {
+                        let cur_y = egui::scroll_area::State::load(ctx, scroll_id)
+                            .map(|s| s.offset.y)
+                            .unwrap_or(*pv_last_y);
+                        let target_y = compute_scroll_target_y(act, cur_y, *pv_scrollable_y, ui.available_height(), 48.0);
+                        pv = pv.scroll_offset(egui::Vec2::new(0.0, target_y));
+                    }
+                    let out = pv.show(ui, |ui| {
+                        let mut seed = 1u64;
+                        render_blocks(ui, &ast, Path::new("."), &mut actions, &mut seed, &mut cache, 1.0, false);
+                    });
+                    *pv_last_y = out.state.offset.y;
+                    *pv_scrollable_y = (out.content_size.y - out.inner_rect.height()).max(0.0);
+                });
+            });
+        };
+
+        // 2 frame dau de on dinh kich thuoc noi dung
+        run_step(&ctx, None, &mut pv_last_y, &mut pv_scrollable_y);
+        run_step(&ctx, None, &mut pv_last_y, &mut pv_scrollable_y);
+        assert!(pv_scrollable_y > 1000.0, "pv_scrollable_y={pv_scrollable_y}");
+        assert_eq!(pv_last_y, 0.0);
+
+        // PageDown: xuong 1 trang
+        run_step(&ctx, Some((egui::Key::PageDown, false)), &mut pv_last_y, &mut pv_scrollable_y);
+        assert!(pv_last_y > 300.0 && pv_last_y < pv_scrollable_y, "PageDown y={pv_last_y}");
+        let after_pgdn = pv_last_y;
+
+        // Shift+PageDown: xuong tan cung
+        run_step(&ctx, Some((egui::Key::PageDown, true)), &mut pv_last_y, &mut pv_scrollable_y);
+        assert!((pv_last_y - pv_scrollable_y).abs() < 1.0, "Shift+PageDown y={pv_last_y} max={pv_scrollable_y}");
+
+        // PageUp: len 1 trang
+        run_step(&ctx, Some((egui::Key::PageUp, false)), &mut pv_last_y, &mut pv_scrollable_y);
+        assert!(pv_last_y < pv_scrollable_y - 200.0, "PageUp y={pv_last_y}");
+
+        // Shift+PageUp: len dau file
+        run_step(&ctx, Some((egui::Key::PageUp, true)), &mut pv_last_y, &mut pv_scrollable_y);
+        assert_eq!(pv_last_y, 0.0, "Shift+PageUp y={pv_last_y}");
+
+        // End -> tan cung, Home -> dau file
+        run_step(&ctx, Some((egui::Key::End, false)), &mut pv_last_y, &mut pv_scrollable_y);
+        assert!((pv_last_y - pv_scrollable_y).abs() < 1.0, "End y={pv_last_y} max={pv_scrollable_y}");
+        run_step(&ctx, Some((egui::Key::Home, false)), &mut pv_last_y, &mut pv_scrollable_y);
+        assert_eq!(pv_last_y, 0.0, "Home y={pv_last_y}");
+        let _ = after_pgdn;
+    }
+
+    #[test]
+    fn editor_page_navigation_moves_cursor_and_scroll() {
+        let mut text = String::new();
+        for i in 1..=150 {
+            text.push_str(&format!("Dong {i:03}: noi dung thu nghiem cuon trang soan thao\n"));
+        }
+        let total_chars = text.chars().count();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let te_id = egui::Id::new("test-ed-nav");
+        let mut cursor_char = 0usize;
+        let mut ed_last_y = 0.0_f32;
+        let mut ed_scrollable_y = 0.0_f32;
+        let mut pending_ed_y: Option<f32> = None;
+
+        let mut run_step = |ctx: &egui::Context,
+                            key_ev: Option<(egui::Key, bool)>,
+                            focus_ed: bool,
+                            cursor_char: &mut usize,
+                            ed_last_y: &mut f32,
+                            ed_scrollable_y: &mut f32,
+                            pending_ed_y: &mut Option<f32>| {
+            let events = match key_ev {
+                Some((key, shift)) => vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers { shift, ..Default::default() },
+                }],
+                None => vec![],
+            };
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 420.0))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                if focus_ed {
+                    ctx.memory_mut(|m| m.request_focus(te_id));
+                }
+                let ed_focused = ctx.memory(|m| m.focused()) == Some(te_id);
+                let nav = detect_nav_action(ctx, ed_focused, false);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let view_h = ui.available_height().max(60.0);
+                    let mono = FontId::monospace(13.5);
+                    let row_h = ui.painter().layout_no_wrap("0".to_string(), mono.clone(), Color32::WHITE).size().y.max(1.0);
+                    let mut scroll = egui::ScrollArea::vertical()
+                        .id_salt("test-ed-scroll")
+                        .max_height(view_h)
+                        .auto_shrink([false, false]);
+                    if let Some(y) = pending_ed_y.take() {
+                        scroll = scroll.scroll_offset(egui::Vec2::new(0.0, y));
+                    }
+                    let mut te_nav = None;
+                    let scroll_out = scroll.show(ui, |ui| {
+                        let out = egui::TextEdit::multiline(&mut text)
+                            .id(te_id)
+                            .font(mono)
+                            .desired_width(600.0)
+                            .code_editor()
+                            .show(ui);
+                        if let Some(r) = out.cursor_range {
+                            *cursor_char = r.primary.ccursor.index;
+                        }
+                        te_nav = Some((out.galley.clone(), out.cursor_range, out.state.clone(), out.response.has_focus()));
+                    });
+                    let cur_y = scroll_out.state.offset.y;
+                    let vh = scroll_out.inner_rect.height();
+                    let scrollable = (scroll_out.content_size.y - vh).max(0.0);
+                    if let Some(act) = nav {
+                        if let Some((galley, cr, mut st, has_focus)) = te_nav.take() {
+                            if has_focus {
+                                let (ny, idx) = compute_editor_nav_target(act, cur_y, scrollable, vh, row_h, &galley, cr, total_chars);
+                                st.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(idx))));
+                                st.store(ctx, te_id);
+                                *cursor_char = idx;
+                                *pending_ed_y = Some(ny);
+                            }
+                        }
+                    }
+                    *ed_last_y = cur_y;
+                    *ed_scrollable_y = scrollable;
+                });
+            });
+        };
+
+        // Focus editor va on dinh layout
+        run_step(&ctx, None, true, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        run_step(&ctx, None, false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert!(ed_scrollable_y > 800.0, "ed_scrollable_y={ed_scrollable_y}");
+
+        // Shift+PageDown: nhay xuong cuoi file + cuon xuong day
+        run_step(&ctx, Some((egui::Key::PageDown, true)), false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert_eq!(cursor_char, total_chars);
+        run_step(&ctx, None, false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert!((ed_last_y - ed_scrollable_y).abs() < 1.0, "ed_last_y={ed_last_y} max={ed_scrollable_y}");
+
+        // PageUp: lui 1 trang (ca con tro va thanh cuon)
+        run_step(&ctx, Some((egui::Key::PageUp, false)), false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert!(cursor_char < total_chars && cursor_char > 0, "PageUp cursor={cursor_char}");
+        run_step(&ctx, None, false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert!(ed_last_y < ed_scrollable_y - 100.0, "PageUp ed_last_y={ed_last_y}");
+
+        // Shift+PageUp: len dau file
+        run_step(&ctx, Some((egui::Key::PageUp, true)), false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert_eq!(cursor_char, 0);
+        run_step(&ctx, None, false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
+        assert_eq!(ed_last_y, 0.0);
     }
 }

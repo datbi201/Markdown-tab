@@ -1318,7 +1318,7 @@ impl App {
     }
 
     // ---------------------------------------------------------------- trang bat dau
-    pub fn ui_start_page(&mut self, ui: &mut egui::Ui) {
+    pub fn ui_start_page(&mut self, ui: &mut egui::Ui, nav: Option<crate::NavAction>) {
         let recent = self.recent.clone();
         let mut open: Option<String> = None;
         let mut act: u8 = 0;
@@ -1326,7 +1326,19 @@ impl App {
         let card_w = (sp_view_w - 32.0).clamp(240.0, 620.0).min(sp_view_w);
         let pad_x = ((sp_view_w - card_w) / 2.0).max(6.0);
         let card_inner = (card_w - 56.0).max(180.0);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let sp_scroll_id = ui.make_persistent_id("start-page-scroll");
+        let mut sp_scroll = egui::ScrollArea::vertical()
+            .id_salt("start-page-scroll")
+            .auto_shrink([false, false]);
+        if let Some(nav_act) = nav {
+            let cur_y = egui::scroll_area::State::load(ui.ctx(), sp_scroll_id)
+                .map(|s| s.offset.y)
+                .unwrap_or(self.start_last_y);
+            let view_h = ui.available_height().max(60.0);
+            let target_y = crate::compute_scroll_target_y(nav_act, cur_y, self.start_scrollable_y, view_h, 48.0);
+            sp_scroll = sp_scroll.scroll_offset(egui::Vec2::new(0.0, target_y));
+        }
+        let sp_out = sp_scroll.show(ui, |ui| {
             ui.set_width(sp_view_w);
             ui.set_max_width(sp_view_w);
             egui::Frame::default()
@@ -1377,6 +1389,8 @@ impl App {
                     });
                 });
         });
+        self.start_last_y = sp_out.state.offset.y;
+        self.start_scrollable_y = (sp_out.content_size.y - sp_out.inner_rect.height()).max(0.0);
         match act {
             1 => self.open_dialog_files(),
             2 => {
@@ -1869,7 +1883,13 @@ Ctrl++ / Ctrl+- Phóng to / thu nhỏ
 Ctrl+0          Đặt lại 100%
 F11             Toàn màn hình
 F1              Bảng phím tắt này
-Esc             Đóng hộp thoại";
+Esc             Đóng hộp thoại
+# Điều hướng
+Home / End      Đầu / cuối file (Xem trước) · Đầu / cuối dòng (Soạn thảo)
+Ctrl+Home / End Đi lên đầu file / xuống tận cùng (Soạn thảo)
+PageUp / PgDn   Cuộn lên / xuống 1 trang
+Shift+PageUp    Đi lên đầu file
+Shift+PageDown  Xuống tận cùng file";
 
 const SYNTAX: &str = "# Markdown
 # Tiêu đề, **đậm**, *nghiêng*, ~~gạch~~, `code`
