@@ -35,7 +35,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.7.6-rust";
+const VERSION: &str = "0.7.7-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -596,8 +596,102 @@ fn is_br_tag(t: &str) -> bool {
     matches!(s.as_str(), "<br>" | "<br/>")
 }
 
+fn is_short_math_expr(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_empty() || t.chars().count() > 40 {
+        return false;
+    }
+    let math_unicode = "±×÷≤≥≈≠∞αβγδεζηθλμπρστφωΔΣΩ·–—";
+    if t.chars().any(|c| !c.is_ascii() && !math_unicode.contains(c)) {
+        return false;
+    }
+    t.chars().any(|c| matches!(c, '\\' | '=' | '+' | '^' | '_' | '<' | '>'))
+}
+
+/// Thoat dau `$` tien te (vd. `$0,777`, `$8,5/thang`, `**$0,5361/h**`) tren ban sao truoc khi
+/// parse AST de pulldown-cmark khong nhan nham thanh InlineMath khong lo; khong sua doc.text goc.
+fn escape_currency_for_parse(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut in_fence = false;
+    let mut in_disp = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            out.push_str(line);
+            continue;
+        }
+        if in_fence {
+            out.push_str(line);
+            continue;
+        }
+        let cs: Vec<char> = line.chars().collect();
+        let n = cs.len();
+        let mut i = 0;
+        let mut in_code = false;
+        while i < n {
+            let c = cs[i];
+            if c == '`' {
+                in_code = !in_code;
+                out.push(c);
+                i += 1;
+                continue;
+            }
+            if !in_code && c == '$' && i + 1 < n && cs[i + 1] == '$' {
+                in_disp = !in_disp;
+                out.push_str("$$");
+                i += 2;
+                continue;
+            }
+            if !in_code && !in_disp && c == '$' && i + 1 < n && cs[i + 1].is_ascii_digit() {
+                let prev_ok = i == 0 || (!cs[i - 1].is_alphanumeric() && cs[i - 1] != '\\');
+                if prev_ok {
+                    let mut j = i + 1;
+                    while j < n
+                        && (cs[j].is_ascii_digit()
+                            || ((cs[j] == '.' || cs[j] == ',') && j + 1 < n && cs[j + 1].is_ascii_digit()))
+                    {
+                        j += 1;
+                    }
+                    let after = cs.get(j).copied();
+                    if after != Some('$') {
+                        let ok_after = match after {
+                            None => true,
+                            Some(a) => {
+                                a.is_whitespace()
+                                    || matches!(
+                                        a,
+                                        '.' | ',' | ';' | ':' | ')' | ']' | '!' | '?' | '/' | '-'
+                                            | '\u{2013}' | '\u{2014}' | '*' | '~' | '…'
+                                    )
+                            }
+                        };
+                        if ok_after {
+                            let limit = n.min(i + 42);
+                            let close_idx = (j..limit).find(|&k| cs[k] == '$' && (k == 0 || cs[k - 1] != '\\'));
+                            let is_real_math = close_idx.map_or(false, |k| {
+                                let inner: String = cs[i + 1..k].iter().collect();
+                                is_short_math_expr(&inner)
+                            });
+                            if !is_real_math {
+                                out.push_str("\\$");
+                                i += 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 fn parse_markdown(text: &str) -> Vec<Block> {
-    MdParser::new().run(text)
+    let safe = escape_currency_for_parse(text);
+    MdParser::new().run(&safe)
 }
 
 #[derive(Clone, Debug)]
@@ -676,7 +770,8 @@ fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, break_
         }
         job.append(&s.text, 0.0, fmt);
     }
-    let long_tok = spans.iter().any(|s| s.text.split_whitespace().any(|w| w.chars().count() > 40));
+    let full_text: String = spans.iter().map(|s| s.text.as_str()).collect();
+    let long_tok = full_text.split_whitespace().any(|w| w.chars().count() > 40);
     job.wrap.max_width = f32::INFINITY; // Label.wrap_mode(Wrap) tu gan dung chieu rong kha dung
     job.wrap.break_anywhere = break_anywhere || long_tok; // tu qua dai (SHA, URL, duong dan, dinh chu) tu be dong thay vi keo phinh ca trang
     job
@@ -687,12 +782,11 @@ fn spans_have_link(spans: &[Span]) -> bool {
 }
 
 /// Ve mot cong thuc (inline hoac display) vao `ui`; tra ve response.
-fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32) -> egui::Response {
+fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &mut u64) -> egui::Response {
     let color = ui.visuals().text_color();
     let msize = if display { size * 1.18 } else { size * 1.04 };
     let mb = math::layout(ui.ctx(), src.trim(), display, msize, color);
     let h = mb.asc + mb.desc;
-    // can dong theo duong co so cua chu: tam hop cong thuc cach co so ~0.36 co chu
     let (mut pad_top, mut pad_bot) = (0.0f32, 0.0f32);
     if !display {
         let c = 0.36 * size;
@@ -703,17 +797,34 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32) -> egui::Re
             pad_bot = 2.0 * (cb - c);
         }
     }
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(mb.w + 2.0, h + 2.0 + pad_top + pad_bot), egui::Sense::hover());
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter_at(rect.expand(4.0));
-        mb.paint(&painter, rect.min + egui::vec2(1.0, 1.0 + pad_top));
-        if mb.has_error {
-            painter.line_segment(
-                [rect.left_bottom() - egui::vec2(0.0, pad_bot), rect.right_bottom() - egui::vec2(0.0, pad_bot)],
-                egui::Stroke::new(1.0, Color32::from_rgb(220, 70, 70)),
-            );
+    let avail_w = ui.available_width().max(60.0);
+    let box_sz = egui::vec2(mb.w + 2.0, h + 2.0 + pad_top + pad_bot);
+    let paint_box = |ui: &mut egui::Ui| -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(box_sz, egui::Sense::hover());
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter_at(rect.expand(4.0));
+            mb.paint(&painter, rect.min + egui::vec2(1.0, 1.0 + pad_top));
+            if mb.has_error {
+                painter.line_segment(
+                    [rect.left_bottom() - egui::vec2(0.0, pad_bot), rect.right_bottom() - egui::vec2(0.0, pad_bot)],
+                    egui::Stroke::new(1.0, Color32::from_rgb(220, 70, 70)),
+                );
+            }
         }
-    }
+        resp
+    };
+    let resp = if box_sz.x > avail_w {
+        *id_seed += 1;
+        let mid = *id_seed;
+        egui::ScrollArea::horizontal()
+            .id_salt(("math-hscroll", mid))
+            .max_width(avail_w)
+            .auto_shrink([false, true])
+            .show(ui, |ui| paint_box(ui))
+            .inner
+    } else {
+        paint_box(ui)
+    };
     if mb.has_error {
         resp.on_hover_text("Công thức có lệnh LaTeX chưa hỗ trợ (đã hiển thị nguyên văn lệnh đó). Dùng Công cụ ▸ Kiểm tra công thức.")
     } else {
@@ -794,6 +905,7 @@ fn render_spans(
     bold_all: bool,
     doc_dir: &Path,
     actions: &mut Vec<PreviewAction>,
+    id_seed: &mut u64,
     cache: &mut ImgCache,
     in_table: bool,
     zs: f32,
@@ -809,16 +921,18 @@ fn render_spans(
     if let [only] = spans {
         if let Some(true) = only.math {
             ui.vertical_centered(|ui| {
-                show_math(ui, &only.text, true, size);
+                show_math(ui, &only.text, true, size, id_seed);
             });
             return;
         }
     }
+    let wrap_w = ui.available_width().max(60.0);
     ui.horizontal_wrapped(|ui| {
+        ui.set_max_width(wrap_w);
         ui.spacing_mut().item_spacing.x = 0.0;
         for s in spans {
             if let Some(disp) = s.math {
-                show_math(ui, &s.text, disp && false, size);
+                show_math(ui, &s.text, disp && false, size, id_seed);
                 continue;
             }
             if let Some(dest) = &s.image {
@@ -896,10 +1010,18 @@ fn render_blocks(
     zs: f32,
     in_list: bool,
 ) {
+    let block_w = ui.available_width().max(60.0);
     for block in blocks {
+        ui.allocate_ui_with_layout(
+            egui::vec2(block_w, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(block_w);
+                ui.set_max_width(block_w);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         match block {
             Block::Paragraph(spans) => {
-                render_spans(ui, spans, 15.0 * zs, false, doc_dir, actions, cache, false, zs);
+                render_spans(ui, spans, 15.0 * zs, false, doc_dir, actions, id_seed, cache, false, zs);
                 ui.add_space(if in_list { 1.0 } else { 8.0 });
             }
             Block::Heading(level, spans, off) => {
@@ -921,7 +1043,7 @@ fn render_blocks(
                     );
                     ui.ctx().data_mut(|d| d.remove::<usize>(egui::Id::new("preview-scroll-target")));
                 }
-                render_spans(ui, spans, size * zs, true, doc_dir, actions, cache, false, zs);
+                render_spans(ui, spans, size * zs, true, doc_dir, actions, id_seed, cache, false, zs);
                 if *level <= 2 {
                     ui.separator();
                 }
@@ -1052,6 +1174,11 @@ fn render_blocks(
                     Some(Align::Center) => egui::Layout::top_down(egui::Align::Center),
                     _ => egui::Layout::top_down(egui::Align::Min),
                 };
+                egui::ScrollArea::horizontal()
+                    .id_salt(("tbl-hscroll", gid))
+                    .max_width(block_w)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
                 egui::Frame::default()
                     .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
                     .rounding(egui::Rounding::same(6.0))
@@ -1069,7 +1196,7 @@ fn render_blocks(
                                             ui.set_max_width(col_w);
                                             ui.set_min_width(cwid[c.min(ncols - 1)]);
                                             ui.with_layout(layout_of(c), |ui| {
-                                                render_spans(ui, cell, 14.0 * zs, true, doc_dir, actions, cache, true, zs);
+                                                render_spans(ui, cell, 14.0 * zs, true, doc_dir, actions, id_seed, cache, true, zs);
                                             });
                                         });
                                     }
@@ -1085,7 +1212,7 @@ fn render_blocks(
                                             ui.set_max_width(col_w);
                                             ui.set_min_width(cwid[c.min(ncols - 1)]);
                                             ui.with_layout(layout_of(c), |ui| {
-                                                render_spans(ui, cell, 14.0 * zs, false, doc_dir, actions, cache, true, zs);
+                                                render_spans(ui, cell, 14.0 * zs, false, doc_dir, actions, id_seed, cache, true, zs);
                                             });
                                         });
                                     }
@@ -1097,6 +1224,7 @@ fn render_blocks(
                                 }
                             });
                     });
+                    });
                 ui.add_space(6.0);
             }
             Block::Rule => {
@@ -1107,12 +1235,14 @@ fn render_blocks(
                 // khoi HTML: hien noi dung that (chu, <br>, <img>) thay vi ma nguon
                 let spans = media::html_to_spans(text);
                 if spans.is_empty() {
-                    continue;
+                    return;
                 }
-                render_spans(ui, &spans, 15.0 * zs, false, doc_dir, actions, cache, false, zs);
+                render_spans(ui, &spans, 15.0 * zs, false, doc_dir, actions, id_seed, cache, false, zs);
                 ui.add_space(6.0);
             }
         }
+            },
+        );
     }
 }
 
@@ -3329,5 +3459,111 @@ mod docx_tests {
         assert!(!doc_xml.contains("<w:num "), "khong duoc con <w:num>");
         assert!(doc_xml.contains("<m:oMathPara>"));
         assert!(!doc_xml.contains('\u{1}'));
+    }
+
+    #[test]
+    fn currency_dollars_not_parsed_as_inline_math() {
+        let md = "Gia ($0,777) ma nhan Intel doi cu chay QE khong nhanh hon ($0,726).
+
+Phi dia $8,5/thang toi **$0,5361/h**.
+
+Cong thuc that: $x^2 + y^2$ va $1 + 2 = 3$.
+
+$$E = mc^2$$
+";
+        let blocks = parse_markdown(md);
+        // Doan 1 & Doan 2: KHONG duoc co InlineMath gia
+        let Some(Block::Paragraph(p1)) = blocks.get(0) else { panic!("{blocks:?}") };
+        assert!(p1.iter().all(|s| s.math.is_none()), "p1 co InlineMath gia: {p1:?}");
+        let p1_txt: String = p1.iter().map(|s| s.text.as_str()).collect();
+        assert!(p1_txt.contains("$0,777") && p1_txt.contains("$0,726"), "mat dau $: {p1_txt}");
+
+        let Some(Block::Paragraph(p2)) = blocks.get(1) else { panic!("{blocks:?}") };
+        assert!(p2.iter().all(|s| s.math.is_none()), "p2 co InlineMath gia: {p2:?}");
+        assert!(p2.iter().any(|s| s.strong && s.text.contains("$0,5361/h")), "mat dinh dang bold: {p2:?}");
+
+        // Doan 3 & Doan 4: cong thuc that van phai giu nguyen
+        let Some(Block::Paragraph(p3)) = blocks.get(2) else { panic!("{blocks:?}") };
+        let math_cnt = p3.iter().filter(|s| s.math == Some(false)).count();
+        assert_eq!(math_cnt, 2, "cong thuc that bi mat: {p3:?}");
+
+        let Some(Block::Paragraph(p4)) = blocks.get(3) else { panic!("{blocks:?}") };
+        assert!(p4.iter().any(|s| s.math == Some(true) && s.text.contains("E = mc^2")), "mat display math: {p4:?}");
+    }
+
+    #[test]
+    fn preview_layout_never_overflows_viewport() {
+        let md = "\
+# Tieu de
+
+> Gia ($0,777) ma nhan Intel doi cu chay QE khong nhanh hon ($0,726). Phi dia $8,5/thang toi **$0,5361/h**. Day la doan van rat dai co dau cach day du de kiem tra xuong dong trong khung trich dan sau khi da xuat hien cac gia tri tien te nhieu dau do la.
+
+- Muc danh sach dai voi **chuoi_noi_lien_rat_dai_phan_1_khong_dau_cach**`chuoi_noi_lien_rat_dai_phan_2_khong_dau_cach`va lien ket [tai day](https://example.com/duong-dan-rat-dai-khong-co-dau-cach-de-kiem-tra).
+
+| C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 |
+|---|---|---|---|---|---|---|---|---|---|
+| aaaaaaaa | bbbbbbbb | cccccccc | dddddddd | eeeeeeee | ffffffff | gggggggg | hhhhhhhh | iiiiiiii | jjjjjjjj |
+
+$$\\sum_{i=1}^{10} x_i + \\frac{a+b+c+d+e+f+g+h+i+j}{1+2+3+4+5+6+7+8+9+10} + \\int_0^1 f(x)\\,dx + \\lim_{n\\to\\infty} a_n = 0$$
+
+Doan cuoi cung phai luon wrap gon trong chieu rong giay, khong bi keo phinh theo cong thuc hay bang phia tren.
+";
+        let ast = parse_markdown(md);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        for panel_w in [1400.0_f32, 840.0_f32, 420.0_f32] {
+            let mut content_w = 0.0_f32;
+            let mut paper_w = 0.0_f32;
+            let mut expected_w = 0.0_f32;
+            let mut expected_vw = 0.0_f32;
+            let mut cache = ImgCache::new();
+            let mut actions = Vec::new();
+            // Chay 2 frame de ScrollArea on dinh kich thuoc thanh cuon
+            for _ in 0..2 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(panel_w, 900.0))),
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::default().inner_margin(egui::Margin::same(0.0)))
+                        .show(ctx, |ui| {
+                            let viewport_w = (ui.available_width() - 16.0).max(180.0);
+                            let w = (viewport_w - 16.0).clamp(180.0, 840.0).min(viewport_w);
+                            let m = ((viewport_w - w) / 2.0).max(4.0);
+                            let inner_w = (w - 64.0).max(120.0);
+                            expected_vw = viewport_w;
+                            expected_w = w;
+                            let pv_out = egui::ScrollArea::vertical()
+                                .id_salt(("test-pv", panel_w as i32))
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_width(viewport_w);
+                                    ui.set_max_width(viewport_w);
+                                    let fr = egui::Frame::default()
+                                        .outer_margin(egui::Margin { left: m, right: m, top: 16.0, bottom: 28.0 })
+                                        .inner_margin(egui::Margin::symmetric(32.0, 26.0))
+                                        .show(ui, |ui| {
+                                            ui.set_width(inner_w);
+                                            ui.set_max_width(inner_w);
+                                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                                            let mut seed = 1u64;
+                                            render_blocks(ui, &ast, Path::new("."), &mut actions, &mut seed, &mut cache, 1.0, false);
+                                        });
+                                    paper_w = fr.response.rect.width() - 2.0 * m;
+                                });
+                            content_w = pv_out.content_size.x;
+                        });
+                });
+            }
+            assert!(
+                paper_w <= expected_w + 2.0,
+                "panel_w={panel_w}: trang giay bi phinh: paper_w={paper_w} > expected_w={expected_w}"
+            );
+            assert!(
+                content_w <= expected_vw + 2.0,
+                "panel_w={panel_w}: ScrollArea content_w={content_w} > expected_vw={expected_vw}"
+            );
+        }
     }
 }

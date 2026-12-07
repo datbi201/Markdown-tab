@@ -2,6 +2,7 @@
 
 | Bản | Nội dung chính | Vị trí lưu |
 |---|---|---|
+| v0.7.7 | Sửa gốc lỗi tràn lề phải do `$` tiền tệ bị nhận nhầm thành InlineMath khổng lồ: thoát `$` tiền tệ an toàn trên bản sao trước khi parse AST (giữ nguyên `doc.text` & `**bold**`), cô lập `max_rect` từng block trong `render_blocks`, bọc cuộn ngang cục bộ cho `Block::Table` và công thức quá rộng trong `show_math`, kiểm `long_tok` trên toàn đoạn ghép và thêm unit test tái hiện | Kho này |
 | v0.7.6 | Rà soát toàn diện pipeline render Xem trước & Trang bắt đầu: bỏ hoàn toàn `ui.horizontal_top` bọc trang giấy (chuyển sang `outer_margin` thuần dọc), đo `viewport_w` ngoài `ScrollArea`, khóa `set_width/set_max_width` + `Wrap` trên trang giấy, danh sách, trích dẫn và khối mã, khôi phục `job.wrap.max_width = INFINITY` an toàn cho ô bảng hẹp | Kho này |
 | v0.7.5 | Sửa triệt để lỗi lệch trang giấy Xem trước sang phải: đo bề rộng khung nhìn bên ngoài `ScrollArea::vertical()`, bỏ `item_spacing.x` thừa trước trang giấy và khóa `job.wrap.max_width` theo `available_width` | Kho này |
 | v0.7.4 | Sửa dứt điểm lỗi tràn lề phải trang Xem trước khi file chứa chuỗi dài không khoảng trắng (dính chữ, đường dẫn, SHA-256, URL): khóa cứng `set_max_width` trên trang giấy, danh sách, trích dẫn và tự bật `break_anywhere` có điều kiện cho chuỗi > 40 ký tự | Kho này |

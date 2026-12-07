@@ -1,22 +1,19 @@
 # Bàn giao Markdown Tabs
 
-Cập nhật lần cuối: 2026-11-26.
+Cập nhật lần cuối: 2026-12-07.
 
 ## Hiện trạng
-- **Bản mới nhất: v0.7.6 (Rust native — Bản bàn giao hoàn thiện)**, làm ngày 2026-11-26.
-- Đã rà soát toàn bộ mã nguồn (`main.rs`, `features.rs`, `icons_data.rs`) và khắc phục triệt để 10 nhóm lỗi lặt vặt & khác biệt so với bản demo:
-  1. Bọc khung trang giấy Xem trước trong layout dọc (`ui.vertical`) — hết hoàn toàn lỗi xếp ngang.
-  2. Khung đỉnh đúng 2 tầng như demo: Hàng 1 gộp `[M]` + Tab tài liệu + `+` + Tìm lệnh + `Soạn thảo / Xem trước / Chia đôi` + Màu chủ đạo + Sáng/Tối + Zen; Hàng 2 là thanh công cụ đơn sắc gọn gàng với 5 nút **Xuất Word / PDF / MD / HTML / In** đặt cạnh **Tệp mở gần đây**.
-  3. Tách riêng vùng bấm chuyển tab khỏi nút đóng `×` — bấm bất kỳ đâu trên tab để chuyển, chuột giữa đóng tab, chuột phải mở menu tab không bị cấn nút `×`.
-  4. Căn lại vị trí mũi tên `▾` trên các nút menu để không đè lên nét biểu tượng.
-  5. Mở rộng không gian dự trữ cho cụm nút phải ở tỷ lệ DPI 125%/150% tránh cắt nút.
-  6. Bổ sung đường kẻ ngăn tiêu đề bảng và tắt thanh cuộn ngang khung Soạn thảo khi bật Soft Wrap.
-  7. Đưa thanh Tìm/Thay thế lên phía trên, bổ sung đếm kết quả (`x/y`), nút `↑ Trước` / `↓ Tiếp`, tự chuyển sang Chia đôi khi nhảy tới từ khóa, và thêm phím tắt `Ctrl+P` (In/PDF).
-  8. Tab **Thư mục** ở thanh bên trái hiển thị cả tệp **Đang mở** lẫn toàn bộ tệp `.md` **Trong thư mục** hiện tại để mở nhanh.
-  9. Đóng khung trang bắt đầu (Start Page) theo đúng ngôn ngữ trang giấy bo góc.
-  10. Cập nhật `prev_layout` theo `zen_mode` và `ribbon_open` để đổi bố cục không bị nháy/sót khung hình, đồng thời xử lý các cảnh báo biên dịch thừa.
-- Chi tiết phát hành: `docs/GHI-CHU-v0.7.6.md`. Bản demo tham chiếu: `docs/demo-v0.7.0.html`.
+- **Bản mới nhất: v0.7.7 (Rust native)**, làm ngày 2026-12-07.
+- Sửa gốc lỗi trang giấy Xem trước bị kéo phình quá lề phải khi tài liệu chứa nhiều ký hiệu tiền tệ `$`:
+  1. Thoát dấu `$` tiền tệ an toàn trên bản sao (`escape_currency_for_parse`) trước khi phân tích AST bằng `pulldown-cmark`, không sửa `doc.text`, giữ nguyên `**bold**` và giữ nguyên công thức toán thật (`$x^2$`, `$1+2=3$`, `$$...$$`).
+  2. Cô lập `max_rect` từng block trong `render_blocks` (`allocate_ui_with_layout`) và khóa `max_width` trong `render_spans` (`horizontal_wrapped`) để một phần tử quá khổ không làm phình các đoạn văn bản khác.
+  3. Bọc `ScrollArea::horizontal()` cục bộ cho `Block::Table` và `show_math` khi bề rộng vượt `avail_w`.
+  4. Kiểm `long_tok` trên chuỗi ghép toàn đoạn trong `spans_to_job`; bổ sung unit test `currency_dollars_not_parsed_as_inline_math` và `preview_layout_never_overflows_viewport`.
+- Nền tảng giao diện v0.7.x (từ v0.7.6 trở về trước):
+  - Bố cục trang giấy Xem trước và Trang bắt đầu thuần dọc dùng `outer_margin`, đo `viewport_w` ngoài `ScrollArea::vertical()`.
+  - Khung đỉnh 2 tầng (Tab tài liệu chung hàng tiêu đề + thanh công cụ Xuất Word/PDF/MD/HTML/In & Gần đây), thanh bên 2 tab Mục lục/Thư mục, Tìm/Thay thế có đếm `x/y`, Cuộn đồng bộ 2 chiều và Zoom nội dung.
+- Chi tiết phát hành: `docs/GHI-CHU-v0.7.7.md`. Bản demo tham chiếu: `docs/demo-v0.7.0.html`.
 
 ## Việc đang chờ
-1. Chạy kịch bản `patches\apply_build_and_commit_v0.7.6.ps1` trên máy Windows để chạy `cargo test --release`, biên dịch `02_LOCAL_RUNTIME\MarkdownTabs.exe`, đóng gói zip và push lên `https://github.com/datbi201/Markdown-tab.git`.
-2. Mở thử `MarkdownTabs.exe` ở cả chế độ Sáng/Tối, Xem trước/Chia đôi và kiểm thử xuất DOCX/HTML với `mau-thu/Test-Xuat-file_v0.6.md`.
+1. Mở thử `MarkdownTabs.exe` kiểm tra trực quan thêm với `mau-thu/Test-Xuat-file_v0.6.md` (Sáng/Tối, Chia đôi, xuất DOCX mở Word thật / HTML mở Edge) khi cần đối chiếu xuất file.
+- Đã kiểm tra trực quan trên Windows với `Lich-su-chat-DFT-CI_v1.32.md`: trang giấy căn giữa cân đối hai bên, chữ và trích dẫn xuống dòng gọn hoàn toàn trong khung giấy.
