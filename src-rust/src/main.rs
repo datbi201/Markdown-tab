@@ -35,7 +35,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.7.4-rust";
+const VERSION: &str = "0.7.6-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -677,7 +677,7 @@ fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, break_
         job.append(&s.text, 0.0, fmt);
     }
     let long_tok = spans.iter().any(|s| s.text.split_whitespace().any(|w| w.chars().count() > 40));
-    job.wrap.max_width = f32::INFINITY; // Label tu xu ly wrap
+    job.wrap.max_width = f32::INFINITY; // Label.wrap_mode(Wrap) tu gan dung chieu rong kha dung
     job.wrap.break_anywhere = break_anywhere || long_tok; // tu qua dai (SHA, URL, duong dan, dinh chu) tu be dong thay vi keo phinh ca trang
     job
 }
@@ -938,7 +938,9 @@ fn render_blocks(
                     .inner_margin(egui::Margin::same(12.0))
                     .rounding(egui::Rounding::same(8.0))
                     .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
+                        let cw = ui.available_width().max(60.0);
+                        ui.set_min_width(cw);
+                        ui.set_max_width(cw);
                         ui.horizontal(|ui| {
                             let lbl = if info.is_empty() { "code" } else { info.as_str() };
                             ui.label(RichText::new(lbl).size(11.5).color(ui.visuals().weak_text_color()));
@@ -991,7 +993,10 @@ fn render_blocks(
                             },
                         );
                         ui.vertical(|ui| {
-                            ui.set_max_width(ui.available_width().max(80.0));
+                            let rem_w = ui.available_width().max(40.0);
+                            ui.set_width(rem_w);
+                            ui.set_max_width(rem_w);
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                             render_blocks(ui, item, doc_dir, actions, id_seed, cache, zs, true);
                         });
                     });
@@ -1002,7 +1007,10 @@ fn render_blocks(
                 let out = egui::Frame::default()
                     .inner_margin(egui::Margin { left: 16.0, right: 6.0, top: 2.0, bottom: 0.0 })
                     .show(ui, |ui| {
-                        ui.set_max_width(ui.available_width().max(80.0));
+                        let qw = ui.available_width().max(40.0);
+                        ui.set_width(qw);
+                        ui.set_max_width(qw);
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                         render_blocks(ui, inner, doc_dir, actions, id_seed, cache, zs, false);
                     });
                 let r = out.response.rect;
@@ -3113,30 +3121,27 @@ impl eframe::App for App {
                     } else {
                         false
                     };
+                    // Do be rong khung nhin BEN NGOAI ScrollArea; can giua bang outer_margin thuan doc (khong dung horizontal_top)
+                    let viewport_w = (ui.available_width() - 16.0).max(180.0);
+                    let w = (viewport_w - 16.0).clamp(180.0, 840.0).min(viewport_w);
+                    let m = ((viewport_w - w) / 2.0).max(4.0);
+                    let inner_w = (w - 64.0).max(120.0);
                     let pv_out = pv_scroll.show(ui, |ui| {
-                            let avail = ui.available_width() - 4.0;
-                            let w = (avail - 36.0).clamp(180.0, 840.0).min(avail.max(180.0));
-                            let m = ((avail - w) / 2.0).max(8.0);
-                            ui.add_space(16.0);
-                            ui.horizontal_top(|ui| {
-                                ui.add_space(m);
-                                egui::Frame::default()
-                                    .fill(content_fill(self.dark))
-                                    .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
-                                    .rounding(egui::Rounding::same(12.0))
-                                    .inner_margin(egui::Margin::symmetric(32.0, 26.0))
-                                    .show(ui, |ui| {
-                                        ui.vertical(|ui| {
-                                            let inner_w = (w - 64.0).max(160.0);
-                                            ui.set_width(inner_w);
-                                            ui.set_max_width(inner_w);
-                                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                                            let mut seed = 1u64;
-                                            render_blocks(ui, &ast, &doc_dir, &mut preview_actions, &mut seed, &mut self.img_cache, self.zoom, false);
-                                        });
-                                    });
-                            });
-                            ui.add_space(28.0);
+                            ui.set_width(viewport_w);
+                            ui.set_max_width(viewport_w);
+                            egui::Frame::default()
+                                .fill(content_fill(self.dark))
+                                .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                                .rounding(egui::Rounding::same(12.0))
+                                .outer_margin(egui::Margin { left: m, right: m, top: 16.0, bottom: 28.0 })
+                                .inner_margin(egui::Margin::symmetric(32.0, 26.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(inner_w);
+                                    ui.set_max_width(inner_w);
+                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                                    let mut seed = 1u64;
+                                    render_blocks(ui, &ast, &doc_dir, &mut preview_actions, &mut seed, &mut self.img_cache, self.zoom, false);
+                                });
                         });
                     let pv_y = pv_out.state.offset.y;
                     let pv_max = (pv_out.content_size.y - pv_out.inner_rect.height()).max(1.0);

@@ -1322,21 +1322,23 @@ impl App {
         let recent = self.recent.clone();
         let mut open: Option<String> = None;
         let mut act: u8 = 0;
+        let sp_view_w = (ui.available_width() - 16.0).max(240.0);
+        let card_w = (sp_view_w - 32.0).clamp(240.0, 620.0).min(sp_view_w);
+        let pad_x = ((sp_view_w - card_w) / 2.0).max(6.0);
+        let card_inner = (card_w - 56.0).max(180.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.add_space(28.0);
-            let avail = ui.available_width();
-            let card_w = (avail - 40.0).clamp(320.0, 620.0);
-            let pad_x = ((avail - card_w) / 2.0).max(8.0);
-            ui.horizontal_top(|ui| {
-                ui.add_space(pad_x);
-                egui::Frame::default()
-                    .fill(content_fill(self.dark))
-                    .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
-                    .rounding(egui::Rounding::same(12.0))
-                    .inner_margin(egui::Margin::symmetric(28.0, 28.0))
-                    .show(ui, |ui| {
-                        ui.set_width((card_w - 56.0).max(240.0));
-                        ui.vertical_centered(|ui| {
+            ui.set_width(sp_view_w);
+            ui.set_max_width(sp_view_w);
+            egui::Frame::default()
+                .fill(content_fill(self.dark))
+                .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                .rounding(egui::Rounding::same(12.0))
+                .outer_margin(egui::Margin { left: pad_x, right: pad_x, top: 28.0, bottom: 28.0 })
+                .inner_margin(egui::Margin::symmetric(28.0, 28.0))
+                .show(ui, |ui| {
+                    ui.set_width(card_inner);
+                    ui.set_max_width(card_inner);
+                    ui.vertical_centered(|ui| {
                 ui.label(RichText::new("Markdown Tabs").size(30.0).strong().color(ui.visuals().text_color()));
                 ui.label(RichText::new("Xem, soạn thảo và xuất Markdown — có công thức toán, xuất Word chuẩn.").color(ui.visuals().weak_text_color()));
                 ui.add_space(16.0);
@@ -1372,10 +1374,8 @@ impl App {
                         ui.add(egui::Label::new(RichText::new(dir).small().color(ui.visuals().weak_text_color())).truncate());
                     });
                 }
-                        });
                     });
-            });
-            ui.add_space(28.0);
+                });
         });
         match act {
             1 => self.open_dialog_files(),
