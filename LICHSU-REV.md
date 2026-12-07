@@ -2,6 +2,7 @@
 
 | Bản | Nội dung chính | Vị trí lưu |
 |---|---|---|
+| v0.7.4 | Sửa dứt điểm lỗi tràn lề phải trang Xem trước khi file chứa chuỗi dài không khoảng trắng (dính chữ, đường dẫn, SHA-256, URL): khóa cứng `set_max_width` trên trang giấy, danh sách, trích dẫn và tự bật `break_anywhere` có điều kiện cho chuỗi > 40 ký tự | Kho này |
 | v0.7.3 | Bổ sung nút & cơ chế Cuộn đồng bộ 2 chiều (Soạn thảo ↔ Xem trước), sửa hoàn chỉnh Zoom In/Out (nút − / 100% / + ở thanh trạng thái, Ctrl+Cuộn chuột và Ctrl++ / Ctrl+- / Ctrl+0) | Kho này |
 | v0.7.2 | Bản bàn giao hoàn thiện sau rà soát toàn diện: tách vùng bấm tab không cấn nút ×, căn mũi tên menu không đè icon, thanh Tìm/Thay thế trên đỉnh có đếm x/y & nút Trước/Tiếp, tab Thư mục duyệt file .md thật, tắt cuộn ngang khi Soft Wrap, phân tách tiêu đề bảng, trang bắt đầu dạng trang giấy, thêm Ctrl+P, giảm cảnh báo biên dịch | Kho này |
 | v0.7.1 | Sửa lỗi xếp ngang khung Xem trước, gộp thanh đỉnh thành đúng 2 tầng như bản demo (Tab tài liệu chung hàng tiêu đề, bỏ 7 tab Ribbon thừa, icon đơn sắc tinh gọn, 5 nút Xuất Word/PDF/MD/HTML/In cạnh Gần đây, thanh bên 2 tab Mục lục/Thư mục) | Kho này |

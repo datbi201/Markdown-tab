@@ -35,7 +35,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.7.3-rust";
+const VERSION: &str = "0.7.4-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -676,8 +676,9 @@ fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, break_
         }
         job.append(&s.text, 0.0, fmt);
     }
+    let long_tok = spans.iter().any(|s| s.text.split_whitespace().any(|w| w.chars().count() > 40));
     job.wrap.max_width = f32::INFINITY; // Label tu xu ly wrap
-    job.wrap.break_anywhere = break_anywhere; // chi bat trong o bang: tu qua dai (SHA, URL) tu be dong thay vi tran cot
+    job.wrap.break_anywhere = break_anywhere || long_tok; // tu qua dai (SHA, URL, duong dan, dinh chu) tu be dong thay vi keo phinh ca trang
     job
 }
 
@@ -798,7 +799,10 @@ fn render_spans(
     zs: f32,
 ) {
     if !spans_have_link(spans) {
-        ui.label(spans_to_job(spans, size, bold_all, ui, in_table));
+        ui.add(
+            egui::Label::new(spans_to_job(spans, size, bold_all, ui, in_table))
+                .wrap_mode(egui::TextWrapMode::Wrap),
+        );
         return;
     }
     // doan chi gom mot cong thuc display -> can giua, rieng dong
@@ -840,11 +844,20 @@ fn render_spans(
                 continue;
             }
             if let Some(dest) = &s.link {
+                let mut ljob = LayoutJob::single_section(
+                    s.text.clone(),
+                    TextFormat {
+                        font_id: FontId::proportional(size),
+                        color: link_color(ui),
+                        underline: egui::Stroke::new(1.0, link_color(ui)),
+                        ..Default::default()
+                    },
+                );
+                ljob.wrap.break_anywhere = s.text.split_whitespace().any(|w| w.chars().count() > 40);
                 let label = ui.add(
-                    egui::Label::new(
-                        RichText::new(&s.text).color(link_color(ui)).underline(),
-                    )
-                    .sense(egui::Sense::click()),
+                    egui::Label::new(ljob)
+                        .wrap_mode(egui::TextWrapMode::Wrap)
+                        .sense(egui::Sense::click()),
                 );
                 if label.clicked() {
                     if let Some(anchor) = dest.strip_prefix('#') {
@@ -864,7 +877,10 @@ fn render_spans(
                     }
                 }
             } else {
-                ui.label(spans_to_job(std::slice::from_ref(s), size, bold_all, ui, in_table));
+                ui.add(
+                    egui::Label::new(spans_to_job(std::slice::from_ref(s), size, bold_all, ui, in_table))
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                );
             }
         }
     });
@@ -975,6 +991,7 @@ fn render_blocks(
                             },
                         );
                         ui.vertical(|ui| {
+                            ui.set_max_width(ui.available_width().max(80.0));
                             render_blocks(ui, item, doc_dir, actions, id_seed, cache, zs, true);
                         });
                     });
@@ -985,6 +1002,7 @@ fn render_blocks(
                 let out = egui::Frame::default()
                     .inner_margin(egui::Margin { left: 16.0, right: 6.0, top: 2.0, bottom: 0.0 })
                     .show(ui, |ui| {
+                        ui.set_max_width(ui.available_width().max(80.0));
                         render_blocks(ui, inner, doc_dir, actions, id_seed, cache, zs, false);
                     });
                 let r = out.response.rect;
@@ -3109,7 +3127,10 @@ impl eframe::App for App {
                                     .inner_margin(egui::Margin::symmetric(32.0, 26.0))
                                     .show(ui, |ui| {
                                         ui.vertical(|ui| {
-                                            ui.set_width((w - 64.0).max(160.0));
+                                            let inner_w = (w - 64.0).max(160.0);
+                                            ui.set_width(inner_w);
+                                            ui.set_max_width(inner_w);
+                                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                                             let mut seed = 1u64;
                                             render_blocks(ui, &ast, &doc_dir, &mut preview_actions, &mut seed, &mut self.img_cache, self.zoom, false);
                                         });
