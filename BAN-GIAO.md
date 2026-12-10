@@ -16,4 +16,5 @@ Cập nhật lần cuối: 2026-12-11.
 - Chi tiết phát hành: `docs/GHI-CHU-v0.7.10.md`. Bản demo tham chiếu: `docs/demo-v0.7.0.html`.
 
 ## Việc đang chờ
-1. Mở `MarkdownTabs.exe` kiểm tra trực quan khi kéo giãn/thu hẹp cửa sổ trên tệp có bảng dài (`BB2_Rev.0.0_De-cuong.md`, `mau-thu/Test-Xuat-file_v0.6.md`) để xác nhận bảng khớp 100% khung view và không còn thanh cuộn ngang.
+1. Kiểm tra đối chiếu xuất DOCX/HTML với `mau-thu/Test-Xuat-file_v0.6.md` (Sáng/Tối, Chia đôi, Word thật / Edge) khi có thay đổi liên quan tới xuất file.
+- Đã kiểm tra trực quan trên Windows với `BB2_Rev.0.0_De-cuong.md` (bản `v0.7.10`): bảng auto-resize khớp bề rộng khung xem, không còn thanh cuộn ngang, người dùng xác nhận hoạt động tốt.
