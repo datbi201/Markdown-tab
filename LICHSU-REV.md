@@ -2,6 +2,7 @@
 
 | Bản | Nội dung chính | Vị trí lưu |
 |---|---|---|
+| v0.7.9 | Bỏ giới hạn cố định khổ giấy `840 px` để text flow chạy tự do theo cửa sổ hiển thị; phân bổ độ rộng cột bảng theo nội dung thực tế (cột ngắn giữ gọn, cột dài nhận phần rộng tương xứng, bảng nhiều cột giữ ngưỡng đọc tối thiểu + cuộn ngang cục bộ, ngắt dòng theo từ) | Kho này |
 | v0.7.8 | Bổ sung điều hướng bàn phím `Home`, `End`, `Page Up`, `Page Down`, `Shift+Page Up` (lên đầu file) và `Shift+Page Down` (xuống tận cùng) cho cả Xem trước, Soạn thảo, Chia đôi và Trang bắt đầu; cập nhật bảng phím tắt `F1` và thêm 4 unit test kiểm chứng | Kho này |
 | v0.7.7 | Sửa gốc lỗi tràn lề phải do `$` tiền tệ bị nhận nhầm thành InlineMath khổng lồ: thoát `$` tiền tệ an toàn trên bản sao trước khi parse AST (giữ nguyên `doc.text` & `**bold**`), cô lập `max_rect` từng block trong `render_blocks`, bọc cuộn ngang cục bộ cho `Block::Table` và công thức quá rộng trong `show_math`, kiểm `long_tok` trên toàn đoạn ghép và thêm unit test tái hiện | Kho này |
 | v0.7.6 | Rà soát toàn diện pipeline render Xem trước & Trang bắt đầu: bỏ hoàn toàn `ui.horizontal_top` bọc trang giấy (chuyển sang `outer_margin` thuần dọc), đo `viewport_w` ngoài `ScrollArea`, khóa `set_width/set_max_width` + `Wrap` trên trang giấy, danh sách, trích dẫn và khối mã, khôi phục `job.wrap.max_width = INFINITY` an toàn cho ô bảng hẹp | Kho này |

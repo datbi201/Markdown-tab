@@ -35,7 +35,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.7.8-rust";
+const VERSION: &str = "0.7.9-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -734,7 +734,7 @@ fn link_color(ui: &egui::Ui) -> Color32 {
     }
 }
 
-fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, break_anywhere: bool) -> LayoutJob {
+fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, in_table: bool) -> LayoutJob {
     let mut job = LayoutJob::default();
     let base = ui.visuals().text_color();
     for s in spans {
@@ -771,9 +771,11 @@ fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, break_
         job.append(&s.text, 0.0, fmt);
     }
     let full_text: String = spans.iter().map(|s| s.text.as_str()).collect();
-    let long_tok = full_text.split_whitespace().any(|w| w.chars().count() > 40);
+    let tok_limit = if in_table { 22 } else { 40 };
+    let long_tok = full_text.split_whitespace().any(|w| w.chars().count() > tok_limit);
     job.wrap.max_width = f32::INFINITY; // Label.wrap_mode(Wrap) tu gan dung chieu rong kha dung
-    job.wrap.break_anywhere = break_anywhere || long_tok; // tu qua dai (SHA, URL, duong dan, dinh chu) tu be dong thay vi keo phinh ca trang
+    // Trong bang cung uu tien ngat theo tu binh thuong; chi be giua chuoi voi token khong khoang trang qua dai
+    job.wrap.break_anywhere = long_tok;
     job
 }
 
@@ -926,7 +928,7 @@ fn render_spans(
             return;
         }
     }
-    let wrap_w = ui.available_width().max(60.0);
+    let wrap_w = ui.available_width().max(32.0);
     ui.horizontal_wrapped(|ui| {
         ui.set_max_width(wrap_w);
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -940,7 +942,7 @@ fn render_spans(
                 match image_texture(cache, ui.ctx(), dest, doc_dir) {
                     ImgState::Ready(tex) => {
                         let sz = tex.size_vec2();
-                        let scale = (ui.available_width().min(860.0) / sz.x).min(420.0 * zs / sz.y).min(zs.max(0.2));
+                        let scale = (ui.available_width() / sz.x).min(420.0 * zs / sz.y).min(zs.max(0.2));
                         ui.image((tex.id(), sz * scale));
                     }
                     ImgState::Loading => {
@@ -967,7 +969,8 @@ fn render_spans(
                         ..Default::default()
                     },
                 );
-                ljob.wrap.break_anywhere = s.text.split_whitespace().any(|w| w.chars().count() > 40);
+                let tok_limit = if in_table { 22 } else { 40 };
+                ljob.wrap.break_anywhere = s.text.split_whitespace().any(|w| w.chars().count() > tok_limit);
                 let label = ui.add(
                     egui::Label::new(ljob)
                         .wrap_mode(egui::TextWrapMode::Wrap)
@@ -998,6 +1001,201 @@ fn render_spans(
             }
         }
     });
+}
+
+struct PreviewLayout {
+    viewport_w: f32,
+    outer_m: f32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    paper_w: f32,
+    pad_x: f32,
+    inner_w: f32,
+}
+
+/// Tinh kich thuoc vung xem truoc mem deo theo khung cua so (khong khoa co dinh 840px).
+fn compute_preview_layout(avail_w: f32) -> PreviewLayout {
+    let viewport_w = (avail_w - 16.0).max(180.0);
+    let outer_m = (viewport_w * 0.014).clamp(6.0, 16.0);
+    let paper_w = (viewport_w - 2.0 * outer_m).max(160.0).min(viewport_w);
+    let pad_x = (paper_w * 0.025).clamp(14.0, 28.0);
+    let inner_w = (paper_w - 2.0 * pad_x).max(120.0);
+    PreviewLayout {
+        viewport_w,
+        outer_m,
+        paper_w,
+        pad_x,
+        inner_w,
+    }
+}
+
+fn est_char_px(ch: char, bold: bool, code: bool, zs: f32) -> f32 {
+    if code {
+        return 8.4 * zs;
+    }
+    let narrow = matches!(
+        ch,
+        'i' | 'l' | 'j' | 't' | 'f' | 'r' | '1' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' | ' ' | '-' | '(' | ')'
+    );
+    let wide = ch.is_uppercase() || matches!(ch, 'M' | 'W' | 'm' | 'w' | 'Đ' | 'Ơ' | 'Ư' | 'Ô' | 'Â' | 'Ă' | 'Ê');
+    if bold {
+        if narrow {
+            5.4 * zs
+        } else if wide {
+            11.0 * zs
+        } else {
+            9.0 * zs
+        }
+    } else if narrow {
+        4.8 * zs
+    } else if wide {
+        10.0 * zs
+    } else {
+        8.2 * zs
+    }
+}
+
+/// Do be rong (dong dai nhat, tu binh thuong dai nhat) cho mot o trong bang.
+fn measure_table_cell(cell: &[Span], is_head: bool, zs: f32) -> (f32, f32) {
+    let mut cur_line_w = 0.0_f32;
+    let mut max_line_w = 0.0_f32;
+    let mut cur_word_w = 0.0_f32;
+    let mut cur_word_chars = 0_usize;
+    let mut max_word_w = 0.0_f32;
+
+    for s in cell {
+        if s.image.is_some() {
+            let iw = 88.0 * zs;
+            cur_line_w += iw;
+            max_word_w = max_word_w.max(iw);
+            cur_word_w = 0.0;
+            cur_word_chars = 0;
+            continue;
+        }
+        if s.math.is_some() {
+            let mw = (s.text.chars().count() as f32 * 7.8 * zs).clamp(28.0 * zs, 260.0 * zs);
+            cur_line_w += mw;
+            max_word_w = max_word_w.max(mw.min(160.0 * zs));
+            cur_word_w = 0.0;
+            cur_word_chars = 0;
+            continue;
+        }
+        for ch in s.text.chars() {
+            if ch == '\n' {
+                max_line_w = max_line_w.max(cur_line_w);
+                cur_line_w = 0.0;
+                cur_word_w = 0.0;
+                cur_word_chars = 0;
+            } else if ch.is_whitespace() {
+                cur_line_w += est_char_px(ch, is_head || s.strong, s.code, zs);
+                cur_word_w = 0.0;
+                cur_word_chars = 0;
+            } else {
+                let cw = est_char_px(ch, is_head || s.strong, s.code, zs);
+                cur_line_w += cw;
+                cur_word_chars += 1;
+                cur_word_w += cw;
+                if cur_word_chars <= 20 {
+                    max_word_w = max_word_w.max(cur_word_w);
+                }
+            }
+        }
+    }
+    max_line_w = max_line_w.max(cur_line_w);
+    let pad = 12.0 * zs;
+    let lw = if max_line_w > 0.0 { max_line_w + pad } else { 0.0 };
+    let ww = if max_word_w > 0.0 { max_word_w + pad } else { 0.0 };
+    (lw, ww)
+}
+
+/// Phan bo be rong tung cot theo noi dung thuc te va do rong cua so:
+/// - Cot ngan (STT, Ma, Don vi...) giu gọn dung nhu cau, khong chia deu cung nhac.
+/// - Cot noi dung dai nhan phan duong rong tuong xung, khong bi ep hep duoi nguong doc duoc.
+/// - Khi bang co qua nhieu cot vuot be rong khung, ScrollArea ngang dam bao moi cot van du rong de doc.
+fn compute_table_col_widths(
+    head: &[Vec<Span>],
+    rows: &[Vec<Vec<Span>>],
+    avail_w: f32,
+    zs: f32,
+) -> Vec<f32> {
+    let ncols = head
+        .len()
+        .max(rows.iter().map(|r| r.len()).max().unwrap_or(1))
+        .max(1);
+    let avail_cells = (avail_w - 16.0 - 14.0 * (ncols as f32 - 1.0)).max(60.0);
+    let mut raw_pref = vec![42.0 * zs; ncols];
+    let mut word_floor = vec![42.0 * zs; ncols];
+
+    for (c, cell) in head.iter().enumerate().take(ncols) {
+        let (lw, ww) = measure_table_cell(cell, true, zs);
+        raw_pref[c] = raw_pref[c].max(lw);
+        word_floor[c] = word_floor[c].max(ww);
+    }
+    for row in rows {
+        for (c, cell) in row.iter().enumerate().take(ncols) {
+            let (lw, ww) = measure_table_cell(cell, false, zs);
+            raw_pref[c] = raw_pref[c].max(lw);
+            word_floor[c] = word_floor[c].max(ww);
+        }
+    }
+
+    let short_floor = 115.0 * zs;
+    let word_cap = 170.0 * zs;
+    let min_w: Vec<f32> = (0..ncols)
+        .map(|c| {
+            let wf = word_floor[c].min(word_cap);
+            if raw_pref[c] <= short_floor {
+                raw_pref[c].max(42.0 * zs)
+            } else {
+                wf.max(short_floor).min(raw_pref[c])
+            }
+        })
+        .collect();
+
+    if ncols == 1 {
+        return vec![raw_pref[0].min(avail_cells).max(42.0 * zs)];
+    }
+
+    let sum_raw: f32 = raw_pref.iter().sum();
+    if sum_raw <= avail_cells {
+        return raw_pref;
+    }
+
+    let max_col_pref = (avail_cells * 0.72).max(400.0 * zs);
+    let mut pref: Vec<f32> = raw_pref.iter().map(|&w| w.min(max_col_pref)).collect();
+    let sum_pref: f32 = pref.iter().sum();
+    if sum_pref <= avail_cells {
+        let surplus = avail_cells - sum_pref;
+        let extra_need: f32 = (0..ncols).map(|c| (raw_pref[c] - pref[c]).max(0.0)).sum();
+        if extra_need > 0.0 {
+            for c in 0..ncols {
+                let want = (raw_pref[c] - pref[c]).max(0.0);
+                pref[c] += surplus * (want / extra_need);
+            }
+        }
+        return pref;
+    }
+
+    let sum_min: f32 = min_w.iter().sum();
+    if sum_min <= avail_cells {
+        let budget = avail_cells - sum_min;
+        let total_want: f32 = (0..ncols).map(|c| (pref[c] - min_w[c]).max(0.0)).sum();
+        return (0..ncols)
+            .map(|c| {
+                if total_want > 0.0 {
+                    let want = (pref[c] - min_w[c]).max(0.0);
+                    min_w[c] + budget * (want / total_want)
+                } else {
+                    min_w[c]
+                }
+            })
+            .collect();
+    }
+
+    // Nhieu cot vuot khung nhin -> cuon ngang cuc bo, giu moi cot du rong theo noi dung
+    let hscroll_cap = 300.0 * zs;
+    (0..ncols)
+        .map(|c| raw_pref[c].min(hscroll_cap).max(min_w[c]))
+        .collect()
 }
 
 fn render_blocks(
@@ -1150,25 +1348,7 @@ fn render_blocks(
                     .len()
                     .max(rows.iter().map(|r| r.len()).max().unwrap_or(1))
                     .max(1);
-                // chieu rong toi da moi o: chia theo be rong cot noi dung, khong qua 360, khong be hon 90
-                let col_w = ((ui.available_width() - 16.0 - 14.0 * (ncols as f32 - 1.0)) / ncols as f32 - 2.0)
-                    .clamp(48.0, 360.0);
-                // be rong uoc tinh tung cot (de canh le trai / giua / phai co tac dung)
-                let cwid: Vec<f32> = (0..ncols)
-                    .map(|c| {
-                        let est = |cell: Option<&Vec<Span>>| -> f32 {
-                            cell.map_or(0.0, |sp| {
-                                let longest = sp.iter().map(|s| s.text.split('\n').map(|l| l.chars().count()).max().unwrap_or(0)).sum::<usize>();
-                                (longest.min(60) as f32) * 7.4 * zs + 6.0
-                            })
-                        };
-                        let mut w = est(head.get(c));
-                        for r in rows {
-                            w = w.max(est(r.get(c)));
-                        }
-                        w.clamp(40.0, col_w)
-                    })
-                    .collect();
+                let col_widths = compute_table_col_widths(head, rows, block_w, zs);
                 let layout_of = |c: usize| match aligns.get(c) {
                     Some(Align::Right) => egui::Layout::top_down(egui::Align::Max),
                     Some(Align::Center) => egui::Layout::top_down(egui::Align::Center),
@@ -1184,7 +1364,7 @@ fn render_blocks(
                     .rounding(egui::Rounding::same(6.0))
                     .inner_margin(egui::Margin::same(6.0))
                     .show(ui, |ui| {
-                        // trong Grid mac dinh khong xuong dong -> ep Wrap de o dai (SHA, URL) tu be dong
+                        // Ngat dong mem theo ranh gioi tu (chi be giua chuoi voi URL/hash qua dai)
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                         egui::Grid::new(egui::Id::new(("tbl", gid)))
                             .striped(true)
@@ -1192,9 +1372,11 @@ fn render_blocks(
                             .show(ui, |ui| {
                                 if !head.is_empty() {
                                     for (c, cell) in head.iter().enumerate() {
+                                        let cw = col_widths[c.min(ncols - 1)];
                                         ui.scope(|ui| {
-                                            ui.set_max_width(col_w);
-                                            ui.set_min_width(cwid[c.min(ncols - 1)]);
+                                            ui.set_width(cw);
+                                            ui.set_max_width(cw);
+                                            ui.set_min_width(cw);
                                             ui.with_layout(layout_of(c), |ui| {
                                                 render_spans(ui, cell, 14.0 * zs, true, doc_dir, actions, id_seed, cache, true, zs);
                                             });
@@ -1208,17 +1390,23 @@ fn render_blocks(
                                 }
                                 for row in rows {
                                     for (c, cell) in row.iter().enumerate() {
+                                        let cw = col_widths[c.min(ncols - 1)];
                                         ui.scope(|ui| {
-                                            ui.set_max_width(col_w);
-                                            ui.set_min_width(cwid[c.min(ncols - 1)]);
+                                            ui.set_width(cw);
+                                            ui.set_max_width(cw);
+                                            ui.set_min_width(cw);
                                             ui.with_layout(layout_of(c), |ui| {
                                                 render_spans(ui, cell, 14.0 * zs, false, doc_dir, actions, id_seed, cache, true, zs);
                                             });
                                         });
                                     }
-                                    // hang thieu o -> bu o trong de cac hang sau khong bi lech cot
-                                    for _ in row.len()..ncols {
-                                        ui.label("");
+                                    // hang thieu o -> bu o trong dung chieu rong de cac hang sau khong bi lech cot
+                                    for c in row.len()..ncols {
+                                        let cw = col_widths[c.min(ncols - 1)];
+                                        ui.scope(|ui| {
+                                            ui.set_width(cw);
+                                            ui.label("");
+                                        });
                                     }
                                     ui.end_row();
                                 }
@@ -3450,23 +3638,20 @@ impl eframe::App for App {
                     } else {
                         false
                     };
-                    // Do be rong khung nhin BEN NGOAI ScrollArea; can giua bang outer_margin thuan doc (khong dung horizontal_top)
-                    let viewport_w = (ui.available_width() - 16.0).max(180.0);
-                    let w = (viewport_w - 16.0).clamp(180.0, 840.0).min(viewport_w);
-                    let m = ((viewport_w - w) / 2.0).max(4.0);
-                    let inner_w = (w - 64.0).max(120.0);
+                    // Do be rong khung nhin BEN NGOAI ScrollArea; kich thuoc mem deo theo cua so de text flow tu do
+                    let pv = compute_preview_layout(ui.available_width());
                     let pv_out = pv_scroll.show(ui, |ui| {
-                            ui.set_width(viewport_w);
-                            ui.set_max_width(viewport_w);
+                            ui.set_width(pv.viewport_w);
+                            ui.set_max_width(pv.viewport_w);
                             egui::Frame::default()
                                 .fill(content_fill(self.dark))
                                 .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
                                 .rounding(egui::Rounding::same(12.0))
-                                .outer_margin(egui::Margin { left: m, right: m, top: 16.0, bottom: 28.0 })
-                                .inner_margin(egui::Margin::symmetric(32.0, 26.0))
+                                .outer_margin(egui::Margin { left: pv.outer_m, right: pv.outer_m, top: 14.0, bottom: 24.0 })
+                                .inner_margin(egui::Margin::symmetric(pv.pad_x, 24.0))
                                 .show(ui, |ui| {
-                                    ui.set_width(inner_w);
-                                    ui.set_max_width(inner_w);
+                                    ui.set_width(pv.inner_w);
+                                    ui.set_max_width(pv.inner_w);
                                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                                     let mut seed = 1u64;
                                     render_blocks(ui, &ast, &doc_dir, &mut preview_actions, &mut seed, &mut self.img_cache, self.zoom, false);
@@ -3729,33 +3914,36 @@ Doan cuoi cung phai luon wrap gon trong chieu rong giay, khong bi keo phinh theo
                     egui::CentralPanel::default()
                         .frame(egui::Frame::default().inner_margin(egui::Margin::same(0.0)))
                         .show(ctx, |ui| {
-                            let viewport_w = (ui.available_width() - 16.0).max(180.0);
-                            let w = (viewport_w - 16.0).clamp(180.0, 840.0).min(viewport_w);
-                            let m = ((viewport_w - w) / 2.0).max(4.0);
-                            let inner_w = (w - 64.0).max(120.0);
-                            expected_vw = viewport_w;
-                            expected_w = w;
+                            let pv = compute_preview_layout(ui.available_width());
+                            expected_vw = pv.viewport_w;
+                            expected_w = pv.paper_w;
                             let pv_out = egui::ScrollArea::vertical()
                                 .id_salt(("test-pv", panel_w as i32))
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    ui.set_width(viewport_w);
-                                    ui.set_max_width(viewport_w);
+                                    ui.set_width(pv.viewport_w);
+                                    ui.set_max_width(pv.viewport_w);
                                     let fr = egui::Frame::default()
-                                        .outer_margin(egui::Margin { left: m, right: m, top: 16.0, bottom: 28.0 })
-                                        .inner_margin(egui::Margin::symmetric(32.0, 26.0))
+                                        .outer_margin(egui::Margin { left: pv.outer_m, right: pv.outer_m, top: 14.0, bottom: 24.0 })
+                                        .inner_margin(egui::Margin::symmetric(pv.pad_x, 24.0))
                                         .show(ui, |ui| {
-                                            ui.set_width(inner_w);
-                                            ui.set_max_width(inner_w);
+                                            ui.set_width(pv.inner_w);
+                                            ui.set_max_width(pv.inner_w);
                                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                                             let mut seed = 1u64;
                                             render_blocks(ui, &ast, Path::new("."), &mut actions, &mut seed, &mut cache, 1.0, false);
                                         });
-                                    paper_w = fr.response.rect.width() - 2.0 * m;
+                                    paper_w = fr.response.rect.width() - 2.0 * pv.outer_m;
                                 });
                             content_w = pv_out.content_size.x;
                         });
                 });
+            }
+            if panel_w >= 1400.0 {
+                assert!(
+                    paper_w > 1200.0,
+                    "panel_w={panel_w}: khung hien thi van bi khoa hep: paper_w={paper_w}"
+                );
             }
             assert!(
                 paper_w <= expected_w + 2.0,
@@ -3765,6 +3953,47 @@ Doan cuoi cung phai luon wrap gon trong chieu rong giay, khong bi keo phinh theo
                 content_w <= expected_vw + 2.0,
                 "panel_w={panel_w}: ScrollArea content_w={content_w} > expected_vw={expected_vw}"
             );
+        }
+    }
+
+    #[test]
+    fn table_col_widths_preserve_readability_and_proportions() {
+        // 1. Bang bat doi xung (cot ngan STT/Ma + cot mo ta chi tiet dai)
+        let md_asym = "\
+| STT | Ma | Hang muc kiem tra | Tieu chuan ap dung va ghi chu chi tiet | Gia tri |
+|---|---|---|---|---|
+| 1 | A1 | Do day thanh ong toi thieu | Do bang sieu am tai 8 diem quanh chu vi theo ASME B31G va danh gia muc do an mon cuc bo | 10,3 mm |
+";
+        let ast_asym = parse_markdown(md_asym);
+        let Some(Block::Table { head, rows, .. }) = ast_asym.first() else {
+            panic!("khong parse duoc bang bat doi xung");
+        };
+        // Cua so rong (1296px): toan bo bang khop ma khong bi ep hep
+        let wide_cols = compute_table_col_widths(head, rows, 1296.0, 1.0);
+        assert_eq!(wide_cols.len(), 5);
+        assert!(wide_cols[3] > wide_cols[0] * 4.0, "wide_cols={wide_cols:?}");
+        // Khung vua (700px): cot ngan giu gon, cot mo ta dai nhan phan rong lon nhat
+        let med_cols = compute_table_col_widths(head, rows, 700.0, 1.0);
+        assert!(med_cols[0] < 70.0 && med_cols[1] < 70.0, "cot ngan bi keo rong thua: {med_cols:?}");
+        assert!(med_cols[3] > 220.0, "cot mo ta dai bi ep qua hep: {med_cols:?}");
+
+        // 2. Bang nhieu cot (10 cot) tren khung hep (460px): khong cot nao bi ep xuong 48px
+        let md_many = "\
+| Diem do | Vi tri (km) | Duong kinh (mm) | Chieu day danh dinh | Chieu day do | Mat kim loai (%) | Ap suat van hanh | MAOP (barg) | He so ERF | Danh gia |
+|---|---|---|---|---|---|---|---|---|---|
+| P01 | 12,4 | 323,9 | 10,3 | 8,9 | 13,6 | 62,5 | 78,0 | 0,80 | Dat yeu cau |
+";
+        let ast_many = parse_markdown(md_many);
+        let Some(Block::Table { head: mh, rows: mr, .. }) = ast_many.first() else {
+            panic!("khong parse duoc bang 10 cot");
+        };
+        let many_cols = compute_table_col_widths(mh, mr, 460.0, 1.0);
+        assert_eq!(many_cols.len(), 10);
+        assert!(many_cols[0] >= 65.0, "cot ngan 'Diem do' bi ep hep: {many_cols:?}");
+        assert!(many_cols[3] >= 150.0, "cot 'Chieu day danh dinh' bi ep hep: {many_cols:?}");
+        assert!(many_cols[6] >= 130.0, "cot 'Ap suat van hanh' bi ep hep: {many_cols:?}");
+        for (idx, &cw) in many_cols.iter().enumerate() {
+            assert!(cw >= 65.0, "cot {idx} qua hep ({cw}px): {many_cols:?}");
         }
     }
 

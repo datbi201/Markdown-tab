@@ -1,20 +1,18 @@
 # Bàn giao Markdown Tabs
 
-Cập nhật lần cuối: 2026-12-07.
+Cập nhật lần cuối: 2026-12-11.
 
 ## Hiện trạng
-- **Bản mới nhất: v0.7.8 (Rust native)**, làm ngày 2026-12-07.
-- Bổ sung điều hướng bàn phím đầy đủ cho Xem trước, Soạn thảo, Chia đôi và Trang bắt đầu:
-  1. `Home` / `End` trong Xem trước và Trang bắt đầu: đi lên đầu file / xuống tận cùng (trong khung Soạn thảo giữ nguyên chuẩn về đầu / cuối dòng; `Ctrl+Home` / `Ctrl+End` về đầu / cuối file).
-  2. `Page Up` / `Page Down`: cuộn lên / xuống 1 trang (ở Soạn thảo di chuyển cả con trỏ theo cột hiện tại và cuộn khung nhìn; ở Xem trước cuộn mượt theo chiều cao khung nhìn có khoảng gối đầu).
-  3. `Shift+Page Up` / `Shift+Page Down`: đi lên đầu file / xuống tận cùng ở cả Xem trước, Soạn thảo và Trang bắt đầu; tự đồng bộ khung còn lại khi bật Cuộn đồng bộ 2 chiều ở chế độ Chia đôi; tự nhường phím khi đang mở hộp thoại hoặc gõ trong ô Tìm/Lọc.
-  4. Cập nhật bảng phím tắt `F1` và bổ sung 4 unit test kiểm chứng (`nav_key_classification`, `scroll_target_calculation`, `preview_scroll_keyboard_navigation`, `editor_page_navigation_moves_cursor_and_scroll`).
-- Nền tảng giao diện v0.7.x (từ v0.7.7 trở về trước):
-  - Sửa gốc lỗi trang giấy Xem trước bị kéo phình quá lề phải khi tài liệu chứa nhiều `$` tiền tệ (`escape_currency_for_parse`, cô lập `max_rect` từng block, cuộn ngang cục bộ cho bảng & công thức dài).
-  - Bố cục trang giấy Xem trước và Trang bắt đầu thuần dọc dùng `outer_margin`, đo `viewport_w` ngoài `ScrollArea::vertical()`.
-  - Khung đỉnh 2 tầng (Tab tài liệu chung hàng tiêu đề + thanh công cụ Xuất Word/PDF/MD/HTML/In & Gần đây), thanh bên 2 tab Mục lục/Thư mục, Tìm/Thay thế có đếm `x/y`, Cuộn đồng bộ 2 chiều và Zoom nội dung.
-- Chi tiết phát hành: `docs/GHI-CHU-v0.7.8.md`. Bản demo tham chiếu: `docs/demo-v0.7.0.html`.
+- **Bản mới nhất: v0.7.9 (Rust native)**, làm ngày 2026-12-11.
+- Điều chỉnh khung hiển thị Xem trước co giãn tự do theo kích thước cửa sổ và phân bổ độ rộng cột bảng theo nội dung thực tế:
+  1. Bỏ giới hạn cố định khổ giấy `840 px` (`compute_preview_layout`): văn bản và các khối nội dung chảy tự do (`text flow`) theo bề rộng cửa sổ/khung Xem trước (kể cả chế độ Chia đôi) mà vẫn cô lập từng khối không tràn mép phải; ảnh rộng tự co vừa khung khả dụng thay vì bị chặn ở `860 px`.
+  2. Thay cơ chế chia đều cột bảng (`compute_table_col_widths`): cột ngắn giữ gọn đúng nhu cầu, cột nội dung dài được cấp phần bề rộng tương xứng, bảng nhiều cột vượt khung giữ ngưỡng đọc tối thiểu cho từng cột (ngắt dòng theo ranh giới từ, chỉ `break_anywhere` với chuỗi không khoảng trắng > 22 ký tự) kết hợp cuộn ngang cục bộ để không cột nào bị ép quá hẹp.
+  3. Cập nhật unit test `preview_layout_never_overflows_viewport` và bổ sung `table_col_widths_preserve_readability_and_proportions` (tổng 37/37 unit test `cargo test --release` đạt).
+- Nền tảng v0.7.x trước đó:
+  - v0.7.8: Điều hướng bàn phím `Home`, `End`, `Page Up`, `Page Down`, `Shift+Page Up/Down` cho Xem trước, Soạn thảo, Chia đôi và Trang bắt đầu.
+  - v0.7.7: Thoát `$` tiền tệ trước khi parse AST (`escape_currency_for_parse`), cô lập `max_rect` từng block và cuộn ngang cục bộ cho bảng & công thức dài.
+  - v0.7.1–v0.7.6: Khung đỉnh 2 tầng, thanh bên Mục lục/Thư mục, Tìm/Thay thế đếm `x/y`, Cuộn đồng bộ 2 chiều, Zoom nội dung và căn chỉnh `outer_margin` thuần dọc.
+- Chi tiết phát hành: `docs/GHI-CHU-v0.7.9.md`. Bản demo tham chiếu: `docs/demo-v0.7.0.html`.
 
 ## Việc đang chờ
-1. Mở thử `MarkdownTabs.exe` kiểm tra trực quan thêm với `mau-thu/Test-Xuat-file_v0.6.md` (Sáng/Tối, Chia đôi, xuất DOCX mở Word thật / HTML mở Edge) khi cần đối chiếu xuất file.
-- Đã kiểm tra trực quan trên Windows với `Lich-su-chat-DFT-CI_v1.32.md`: trang giấy căn giữa cân đối hai bên, chữ và trích dẫn xuống dòng gọn hoàn toàn trong khung giấy.
+1. Mở `MarkdownTabs.exe` kiểm tra trực quan trên cửa sổ phóng to, thu hẹp và chế độ Chia đôi với tài liệu có nhiều bảng nhiều cột / cột mô tả dài và `mau-thu/Test-Xuat-file_v0.6.md`.
