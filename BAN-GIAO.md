@@ -3,40 +3,29 @@
 Cập nhật lần cuối: **2026-12-22**.
 
 ## Hiện trạng
-- **Bản mới nhất: v0.9.0 (Rust native)**, build & kiểm thử ngày 2026-12-22.
+- **Bản mới nhất: v1.0.0 (Rust native)** — đã hoàn tất trọn vẹn lộ trình 3 chặng (`v0.8.0 → v0.9.0 → v1.0.0`) và kiểm thử thực tế ngày 2026-12-22.
 - **Phân tách lưu trữ:**
   - Build, runtime chạy thử, log, ảnh chụp, tệp xuất test: **`D:\dev\Markdown Tabs\`** (`target\`, `runtime\MarkdownTabs.exe`, `test-out\`, `screenshots\`, `logs\`).
   - Mã git: `01_REPO_GITHUB\` (`origin`: `https://github.com/datbi201/Markdown-tab.git`).
-  - Gói phát hành: `03_ONEDRIVE_BACKUP\releases\MarkdownTabs-Rust_v0.9.0.zip`.
-  - Sao lưu mã nguồn cũ: `03_ONEDRIVE_BACKUP\legacy_versions\MarkdownTabs_Rust_v0.7.10_src` (`23/23` tệp) và `MarkdownTabs_Rust_v0.8.0_src` (`23/23` tệp).
-- **Đã hoàn tất trong v0.9.0 (kế thừa toàn bộ v0.8.0):**
-  1. **Dán ảnh & Excel (`Ctrl+V`):** ảnh clipboard tự lưu PNG vào `assets/`; bảng Excel/Word TSV tự chuyển thành bảng Markdown.
-  2. **Bảng ký hiệu `Ω` (3 tab):** Hy Lạp, Toán tử, Đơn vị kỹ thuật ăn mòn (`°C`, `mm/yr`, `mpy`, `mV`, `V_CSE`, `MPa`, `µm`, `Ω·cm`, `‰`…).
-  3. **Menu bảng trực quan:** Thêm/Xóa hàng & cột, Căn chỉnh đẹp dấu `|`.
-  4. **Soạn thảo thông minh:** tô sáng dòng hiện tại, tự tiếp nối danh sách/checkbox khi `Enter`, `Tab`/`Shift+Tab` thụt/giảm thụt lề, xem thử công thức nổi khi con trỏ nằm trong `$...$` / `$$...$$`.
-  5. **Callout (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`):** đồng bộ đẹp cả **Xem trước**, **HTML/PDF** và **Word DOCX** (bảng 1 ô nền màu + thanh viền trái).
-  6. **Tô màu cú pháp nội bộ (`syntax.rs`):** Python, Bash/PowerShell, SQL, JSON, YAML/TOML, Rust, HTML/CSS/JS/TS, LaTeX (tự đổi theo Sáng / Sepia / Tối + xuất HTML).
-  7. **Tương tác Xem trước:** tick ô công việc `- [ ]`/`- [x]` đồng bộ ngược vào Markdown (có Undo); bấm ảnh mở **Lightbox** phóng to/thu nhỏ (`Esc` đóng).
-  8. **Cây thư mục đa cấp + Tìm xuyên thư mục** (không dấu tiếng Việt, nhảy thẳng tới tệp & dòng, tạo tệp mới, mở Explorer).
-  9. **Quản lý tab nâng cao:** **kéo thả đổi thứ tự**, **ghim tab** (lưu phiên), menu chuột phải (*Đổi tên tệp…*, *Mở thư mục chứa tệp*, *Đóng các tab bên phải*).
+  - Gói phát hành: `03_ONEDRIVE_BACKUP\releases\MarkdownTabs-Rust_v1.0.0.zip`.
+  - Sao lưu mã nguồn cũ: `legacy_versions\MarkdownTabs_Rust_v0.7.10_src` (`23/23`), `v0.8.0_src` (`23/23`), `v0.9.0_src` (`25/25`).
+- **Tổng hợp tính năng chính của v1.0.0:**
+  - **Nền tảng v0.8.0:** lưu lịch sử tab (`30` tệp), khôi phục phiên ghép file Explorer, lưu riêng `view type` (`edit`/`preview`/`split`) & `math_mode` (`mathtype`/`latex`) cho từng tệp; font toán serif `Cambria Math` + nút chuyển `MathType ⇄ LaTeX` (`Alt+M`); GUI 2 tầng mới (nhãn Xuất, 3 theme Sáng/Giấy ấm/Tối, Font đọc, 3 mức độ rộng trang, Undo/Redo 100 bước); Mục lục tự sáng + thu/mở nhánh; Bảng lệnh nhanh (`↑`/`↓`/`Enter`, `@`, `:`, không dấu).
+  - **Nền tảng v0.9.0:** `syntax.rs` (tô màu cú pháp 8 nhóm ngôn ngữ) & `workspace.rs` (Callout 5 loại đồng bộ Xem trước/HTML/DOCX, dán ảnh `Ctrl+V` vào `assets/`, dán bảng Excel/Word → Markdown, bảng ký hiệu `Ω` 3 tab có Đơn vị kỹ thuật ăn mòn, menu chỉnh bảng, soạn thảo thông minh, tick ô công việc, Lightbox ảnh, cây thư mục đa cấp + tìm xuyên thư mục, kéo thả/ghim tab, đổi tên tệp).
+  - **Mới trong v1.0.0:** hộp thoại **Tùy chọn xuất Word (`.docx`)** (2 preset, A4/Letter, dọc/ngang, font, cỡ chữ, giãn dòng, lề, đánh số đề mục `1., 1.1.`, TOC tự động, Header/Footer + `Trang X / Y`), **Xuất PDF sạch** trực tiếp qua Edge/Chrome headless (`--no-pdf-header-footer`, dự phòng mở trình duyệt), **HTML độc lập nâng cao** (Mục lục nổi bên trái, 3 theme, nút `MathType ⇄ LaTeX`, nút `Sao chép` khối mã), **Xuất hàng loạt (`Lô…`)** nhiều tab / cả thư mục ra DOCX/HTML/PDF, dọn sạch cảnh báo `f32` (`58 → 3` cảnh báo test).
 - **Bằng chứng kiểm thử thực tế:**
-  - `cargo test --release`: **50/50 bài đạt** (`0.56s`, `D:\dev\Markdown Tabs\logs\test-v0.9.0-final.log`).
-  - `Test-Xuat-file_v0.9.0.docx` kiểm bằng **Word COM thật**: `5` trang, `3` bảng, `9` `InlineShapes`, `22` `OMaths`.
-  - `Test-v0.9.0-Callout-Syntax.docx` kiểm bằng **Word COM thật**: `1` trang, `5` bảng (đủ 5 Callout), `1` `OMaths`.
-  - `Test-v0.9.0-Callout-Syntax.html` kiểm bằng **Edge thật**: đủ 5 Callout, tô màu Python & SQL, bảo vệ `$` tiền tệ (`currency_ok=True`) (`D:\dev\Markdown Tabs\screenshots\callout-syntax-v0.9.0.png`).
-  - `MarkdownTabs.exe`: `13.967.360` bytes tại `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`.
+  - `cargo test --release`: **53/53 bài đạt** (`1.48s`, `D:\dev\Markdown Tabs\logs\test-v1.0.0.log`).
+  - `Test-Xuat-file_v1.0.0.docx` kiểm bằng **Word COM thật**: `4` trang, `3` bảng, `9` `InlineShapes`, `22` `OMaths`.
+  - `Test-Xuat-file_v1.0.0.html` kiểm bằng **Edge thật** (`D:\dev\Markdown Tabs\screenshots\html-v1.0.0.png`): Mục lục nổi, nút `MathType`, `Giao diện`, `In / PDF`, ảnh nhúng, bảng, công thức.
+  - `Test-v1.0.0-Clean.pdf`: **`45.099` bytes**, header `%PDF-` hợp lệ (tạo trực tiếp qua Edge headless).
+  - `MarkdownTabs.exe`: `14.115.840` bytes tại `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`.
 - **Bộ tài liệu đầy đủ:**
-  - Changelog: `docs/GHI-CHU-v0.9.0.md` (và `docs/GHI-CHU-v0.8.0.md`)
+  - Changelog v1.0.0: `docs/GHI-CHU-v1.0.0.md` (kèm `v0.9.0`, `v0.8.0`)
   - Cấu trúc dự án: `docs/CAU-TRUC-DU-AN.md`
   - Nhật ký phát triển: `docs/NHAT-KY-PHAT-TRIEN.md`
-  - Thiết kế v0.8–v1.0: `docs/DE-XUAT-CAI-TIEN-v0.8-v1.0.md`
+  - Thiết kế gốc v0.8–v1.0: `docs/DE-XUAT-CAI-TIEN-v0.8-v1.0.md`
   - Demo tham chiếu: `docs/demo-v0.8.0.html`
 
-## Việc đang chờ (chặng cuối: v1.0.0)
-1. **Nghiệm thu trực quan trên Windows thật:** đóng bản cũ đang chạy và mở `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe` để kiểm tra thực tế dán ảnh `Win+Shift+S` → `Ctrl+V`, dán bảng Excel, bảng ký hiệu `Ω`, cây thư mục, kéo thả/ghim tab, Callout, Lightbox và tick ô công việc.
-2. **Triển khai v1.0.0 (theo `docs/DE-XUAT-CAI-TIEN-v0.8-v1.0.md`):**
-   - Hộp thoại **Tùy chọn xuất Word (`.docx`)** (A4/Letter, dọc/ngang, font, cỡ chữ, giãn dòng, lề, tự đánh số mục `1., 1.1.`, Mục lục tự động, Header/Footer + số trang).
-   - **Xuất PDF sạch** trực tiếp qua Edge/Chrome headless (`--no-pdf-header-footer`, có dự phòng mở trình duyệt).
-   - **HTML độc lập nâng cao** (Mục lục nổi bên trái, 3 theme Sáng/Giấy ấm/Tối, nút chuyển `MathType ⇄ LaTeX`, nút sao chép khối mã).
-   - **Xuất hàng loạt** nhiều tab hoặc cả thư mục ra DOCX/PDF/HTML.
-   - Dọn cảnh báo `float_literal_f32_fallback` (`1.0` → `1.0_f32`) của Rust 1.97.1.
+## Việc còn lại / hướng phát triển tương lai (nếu cần)
+1. **Nghiệm thu trực quan trên Windows thật:** đóng bản cũ đang chạy, cài đặt từ `03_ONEDRIVE_BACKUP\releases\MarkdownTabs-Rust_v1.0.0.zip` (hoặc chạy thẳng `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`) để kiểm tra thực tế toàn bộ hộp thoại và luồng làm việc.
+2. **Hạng mục đã tạm hoãn** (mở rộng sau `v1.0.0` nếu người dùng có nhu cầu): sơ đồ Mermaid, hiển thị thẻ YAML Frontmatter, chọn tệp mẫu `.docx` template riêng của công ty.

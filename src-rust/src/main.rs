@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 //  Markdown Tabs — ban Rust native v0.1
 //  * EXE native doc lap: khoi dong nhanh, icon rieng (khong phai icon Python)
 //  * Single-instance: mo file .md thu hai tu Explorer -> mo TAB trong cua
@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 mod docx;
+mod export;
 mod features;
 mod fixer;
 mod icons;
@@ -38,7 +39,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.9.0-rust";
+const VERSION: &str = "1.0.0-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -831,7 +832,7 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
             let mut resp_opt = None;
             egui::Frame::default()
                 .fill(raw_bg)
-                .stroke(egui::Stroke::new(1.0, border_color(dark)))
+                .stroke(egui::Stroke::new(1.0_f32, border_color(dark)))
                 .rounding(egui::Rounding::same(8.0))
                 .inner_margin(egui::Margin::symmetric(14.0, 10.0))
                 .show(ui, |ui| {
@@ -911,7 +912,7 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
             if mb.has_error {
                 painter.line_segment(
                     [rect.left_bottom() - egui::vec2(0.0, pad_bot), rect.right_bottom() - egui::vec2(0.0, pad_bot)],
-                    egui::Stroke::new(1.0, Color32::from_rgb(220, 70, 70)),
+                    egui::Stroke::new(1.0_f32, Color32::from_rgb(220, 70, 70)),
                 );
             }
         }
@@ -921,7 +922,7 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
         let card_bg = if dark { rgb(17, 23, 34) } else if is_sepia() { rgb(242, 234, 217) } else { rgb(246, 248, 251) };
         let fr = egui::Frame::default()
             .fill(card_bg)
-            .stroke(egui::Stroke::new(1.0, border_color(dark)))
+            .stroke(egui::Stroke::new(1.0_f32, border_color(dark)))
             .rounding(egui::Rounding::same(8.0))
             .inner_margin(egui::Margin::symmetric(14.0, 10.0))
             .show(ui, |ui| {
@@ -948,7 +949,7 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
                 egui::pos2(fr.response.rect.right() - 122.0, fr.response.rect.top() + 5.0),
                 egui::vec2(116.0, 22.0),
             );
-            ui.allocate_ui_at_rect(btn_rect, |ui| {
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(btn_rect), |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if ui.add(egui::Button::new(RichText::new("Chép").size(10.5)).min_size(egui::vec2(0.0, 19.0))).clicked() {
@@ -1129,7 +1130,7 @@ fn render_spans(
                     TextFormat {
                         font_id: FontId::proportional(size),
                         color: link_color(ui),
-                        underline: egui::Stroke::new(1.0, link_color(ui)),
+                        underline: egui::Stroke::new(1.0_f32, link_color(ui)),
                         ..Default::default()
                     },
                 );
@@ -1474,7 +1475,7 @@ fn render_blocks(
                 let bd = border_color(dark);
                 egui::Frame::default()
                     .fill(bg)
-                    .stroke(egui::Stroke::new(1.0, bd))
+                    .stroke(egui::Stroke::new(1.0_f32, bd))
                     .inner_margin(egui::Margin::same(12.0))
                     .rounding(egui::Rounding::same(8.0))
                     .show(ui, |ui| {
@@ -2003,6 +2004,8 @@ struct Session {
     pinned_files: Vec<String>,
     #[serde(default = "default_true")]
     smart_edit: bool,
+    #[serde(default)]
+    docx_opts: docx::DocxOpts,
 }
 
 fn default_zoom() -> f32 {
@@ -2071,6 +2074,7 @@ fn load_session() -> Session {
             window_pos: None,
             pinned_files: vec![],
             smart_edit: true,
+            docx_opts: docx::DocxOpts::report_vn(),
         })
 }
 
@@ -2309,6 +2313,12 @@ struct App {
     rename_req: Option<(usize, String)>,     // (tab_idx, new_name)
     sym_tab: u8,
     pinned_keys: HashSet<String>,
+    // ---- v1.0.0: Hop thoai tuy chon xuat Word & Xuat hang loat ----
+    docx_opts: docx::DocxOpts,
+    docx_dlg_open: bool,
+    batch_open: bool,
+    batch_cfg: export::BatchConfig,
+    batch_report: Vec<String>,
 }
 
 impl App {
@@ -2406,6 +2416,11 @@ impl App {
             rename_req: None,
             sym_tab: 0,
             pinned_keys: session.pinned_files.iter().map(|s| norm_path_key(Path::new(s))).collect(),
+            docx_opts: session.docx_opts.clone(),
+            docx_dlg_open: false,
+            batch_open: false,
+            batch_cfg: export::BatchConfig::default(),
+            batch_report: Vec::new(),
         };
         // Tat zoom mac dinh toan cua so cua egui de Ctrl++/Ctrl+-/Ctrl+Wheel chi zoom noi dung
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -2805,6 +2820,7 @@ impl App {
             window_pos: self.window_pos,
             pinned_files,
             smart_edit: self.smart_edit,
+            docx_opts: self.docx_opts.clone(),
         });
     }
 }
@@ -2945,27 +2961,27 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.extreme_bg_color = rgb(11, 14, 21);
         v.code_bg_color = rgb(13, 17, 23);
         v.selection.bg_fill = mix(rgb(18, 22, 31), ac, 0.45);
-        v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+        v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.hyperlink_color = ac;
         let border = border_color(true);
         v.widgets.noninteractive.bg_fill = content_fill(true);
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, rgb(205, 213, 226));
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, rgb(205, 213, 226));
         v.widgets.inactive.bg_fill = rgb(78, 90, 112); // cung la mau tay nam thanh cuon
         v.widgets.inactive.weak_bg_fill = rgb(30, 37, 52);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, rgb(232, 238, 248));
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, rgb(232, 238, 248));
         v.widgets.hovered.bg_fill = rgb(112, 126, 150);
         v.widgets.hovered.weak_bg_fill = soft;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, mix(border, ac, 0.5));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(border, ac, 0.5));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.active.bg_fill = ac;
         v.widgets.active.weak_bg_fill = mix(soft, ac, 0.35);
-        v.widgets.active.bg_stroke = Stroke::new(1.0, ac);
-        v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.open.bg_fill = rgb(28, 34, 47);
         v.widgets.open.weak_bg_fill = soft;
-        v.widgets.open.bg_stroke = Stroke::new(1.0, border);
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border);
     } else if is_sepia() {
         let paper = rgb(250, 244, 230);
         let ink = rgb(59, 46, 30);
@@ -2976,26 +2992,26 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.extreme_bg_color = paper;
         v.code_bg_color = rgb(241, 233, 214);
         v.selection.bg_fill = mix(paper, ac, 0.25);
-        v.selection.stroke = Stroke::new(1.0, mix(ink, ac, 0.5));
+        v.selection.stroke = Stroke::new(1.0_f32, mix(ink, ac, 0.5));
         v.hyperlink_color = ac;
         v.widgets.noninteractive.bg_fill = paper;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, ink);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, ink);
         v.widgets.inactive.bg_fill = rgb(196, 180, 152);
         v.widgets.inactive.weak_bg_fill = rgb(237, 228, 208);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, ink);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, ink);
         v.widgets.hovered.bg_fill = rgb(172, 154, 124);
         v.widgets.hovered.weak_bg_fill = mix(paper, ac, 0.14);
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, mix(border, ac, 0.5));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0, ink);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(border, ac, 0.5));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, ink);
         v.widgets.active.bg_fill = ac;
         v.widgets.active.weak_bg_fill = mix(paper, ac, 0.30);
-        v.widgets.active.bg_stroke = Stroke::new(1.0, ac);
-        v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.open.bg_fill = rgb(237, 228, 208);
         v.widgets.open.weak_bg_fill = mix(paper, ac, 0.14);
-        v.widgets.open.bg_stroke = Stroke::new(1.0, border);
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border);
     } else {
         v.window_fill = Color32::WHITE;
         v.panel_fill = Color32::WHITE;
@@ -3003,27 +3019,27 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.extreme_bg_color = Color32::WHITE;
         v.code_bg_color = rgb(13, 17, 23);
         v.selection.bg_fill = mix(Color32::WHITE, ac, 0.28);
-        v.selection.stroke = Stroke::new(1.0, mix(Color32::BLACK, ac, 0.6));
+        v.selection.stroke = Stroke::new(1.0_f32, mix(Color32::BLACK, ac, 0.6));
         v.hyperlink_color = ac;
         let border = border_color(false);
         v.widgets.noninteractive.bg_fill = Color32::WHITE;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, rgb(28, 34, 48));
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, rgb(28, 34, 48));
         v.widgets.inactive.bg_fill = rgb(190, 200, 218); // cung la mau tay nam thanh cuon
         v.widgets.inactive.weak_bg_fill = rgb(238, 243, 251);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, rgb(28, 34, 48));
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, rgb(28, 34, 48));
         v.widgets.hovered.bg_fill = rgb(146, 160, 184);
         v.widgets.hovered.weak_bg_fill = soft;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, mix(border, ac, 0.5));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0, rgb(12, 16, 26));
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(border, ac, 0.5));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, rgb(12, 16, 26));
         v.widgets.active.bg_fill = ac;
         v.widgets.active.weak_bg_fill = mix(soft, ac, 0.3);
-        v.widgets.active.bg_stroke = Stroke::new(1.0, ac);
-        v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.open.bg_fill = rgb(238, 243, 251);
         v.widgets.open.weak_bg_fill = soft;
-        v.widgets.open.bg_stroke = Stroke::new(1.0, border);
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border);
     }
     let rounding8 = egui::Rounding::same(8.0);
     v.widgets.noninteractive.rounding = rounding8;
@@ -3956,7 +3972,7 @@ impl eframe::App for App {
                 .frame(
                     egui::Frame::default()
                         .fill(chrome_fill(self.dark))
-                        .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                        .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
                         .inner_margin(egui::Margin::symmetric(12.0, 4.0)),
                 )
                 .show(ctx, |ui| {
@@ -4067,7 +4083,7 @@ impl eframe::App for App {
                 .frame(
                     egui::Frame::default()
                         .fill(chrome_fill(self.dark))
-                        .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                        .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
                         .inner_margin(egui::Margin::symmetric(12.0, 5.0)),
                 )
                 .show(ctx, |ui| {
@@ -4116,7 +4132,7 @@ impl eframe::App for App {
                 .frame(
                     egui::Frame::default()
                         .fill(chrome_fill(self.dark))
-                        .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                        .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
                         .inner_margin(egui::Margin::same(10.0)),
                 )
                 .show(ctx, |ui| {
@@ -4130,7 +4146,7 @@ impl eframe::App for App {
                             if sel {
                                 ui.painter().line_segment(
                                     [egui::pos2(r.rect.left() + 4.0, r.rect.bottom()), egui::pos2(r.rect.right() - 4.0, r.rect.bottom())],
-                                    egui::Stroke::new(2.0, ac),
+                                    egui::Stroke::new(2.0_f32, ac),
                                 );
                             }
                             if r.clicked() {
@@ -4740,7 +4756,7 @@ impl eframe::App for App {
                     egui::Frame::default()
                         .fill(content_fill(self.dark))
                         .inner_margin(egui::Margin::same(8.0))
-                        .stroke(egui::Stroke::new(1.0, border_color(self.dark))),
+                        .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark))),
                 )
                 .show(ctx, |ui| {
                     editor_ui(self, ui);
@@ -4818,7 +4834,7 @@ impl eframe::App for App {
                             ui.set_max_width(pv.viewport_w);
                             egui::Frame::default()
                                 .fill(content_fill(self.dark))
-                                .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                                .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
                                 .rounding(egui::Rounding::same(12.0))
                                 .outer_margin(egui::Margin { left: pv.outer_m, right: pv.outer_m, top: 14.0, bottom: 24.0 })
                                 .inner_margin(egui::Margin::symmetric(pv.pad_x, 24.0))
@@ -5040,9 +5056,10 @@ impl eframe::App for App {
             }
         }
 
-        // ---- hop thoai (sua loi, kiem tra cong thuc, thong ke, tro giup) ----
+        // ---- hop thoai (sua loi, kiem tra cong thuc, thong ke, tro giup, xuat word, xuat lo) ----
         self.ui_dialogs(ctx);
         self.ui_command_palette(ctx);
+        self.ui_export_dialogs(ctx);
 
         // ---- hop thoai xac nhan dong ----
         if let Some(req) = &self.close_req {
@@ -5690,6 +5707,7 @@ Doan cuoi cung phai luon wrap gon trong chieu rong giay, khong bi keo phinh theo
             window_pos: Some([100.0, 80.0]),
             pinned_files: vec![],
             smart_edit: true,
+            docx_opts: docx::DocxOpts::report_vn(),
         };
         let raw = serde_json::to_string(&s).unwrap();
         let back: Session = serde_json::from_str(&raw).unwrap();

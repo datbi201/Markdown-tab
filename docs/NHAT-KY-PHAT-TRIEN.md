@@ -71,3 +71,22 @@ Ghi lại theo thứ tự thời gian các mốc phân tích, quyết định k�
    - `MarkdownTabs.exe`: `13,967,360` bytes tại `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`.
    - **Word COM thật:** `Test-Xuat-file_v0.9.0.docx` (`5` trang, `3` bảng, `9` `InlineShapes`, `22` `OMaths`); `Test-v0.9.0-Callout-Syntax.docx` (`1` trang, `5` bảng Callout, `1` `OMaths`).
    - **Edge thật:** `Test-v0.9.0-Callout-Syntax.html` (`D:\dev\Markdown Tabs\screenshots\callout-syntax-v0.9.0.png`) xác nhận đủ 5 Callout, tô màu cú pháp Python & SQL, bảo vệ `$` tiền tệ (`currency_ok=True`) và MathML trong Callout.
+
+---
+
+## 2026-12-22 — Triển khai, kiểm thử & phát hành v1.0.0
+
+### Các bước đã thực hiện
+1. **Sao lưu v0.9.0:** chép `01_REPO_GITHUB\src-rust` (`25/25` tệp, trừ `target`) sang `03_ONEDRIVE_BACKUP\legacy_versions\MarkdownTabs_Rust_v0.9.0_src`.
+2. **Nâng cấp `src-rust/src/docx.rs`:** thêm `DocxOpts` (lưu trong `session.json`), 2 preset (`report_vn`, `compact_preset`), `A4`/`Letter`, Dọc/Ngang, font/cỡ chữ/giãn dòng/lề, tự động đánh số mục (`1.`, `1.1.`), Mục lục tự động (`TOC \o "1-3" \h \z \u` + `updateFields`), `header1.xml` & `footer1.xml` (`Trang X / Y`), giữ tương thích hàm `build(...)` cũ.
+3. **Thêm `src-rust/src/export.rs`:** tự dò Edge/Chrome xuất PDF sạch qua `--headless=new --print-to-pdf --no-pdf-header-footer` (có dự phòng mở trình duyệt) và `BatchConfig` / `collect_folder_md`.
+4. **Nâng cấp `src-rust/src/features.rs` & `main.rs`:**
+   - Hộp thoại **Tùy chọn xuất Word (`.docx`)** và hộp thoại **Xuất hàng loạt (`Lô…`)**.
+   - `html_from_markdown_rich`: thanh Mục lục nổi bên trái, thanh công cụ đỉnh (`MathType ⇄ LaTeX`, 3 giao diện Sáng/Giấy ấm/Tối, `In / PDF`), nút `Sao chép` trên từng khối mã nguồn.
+   - Dọn cảnh báo Rust 1.97.1 (`Stroke::new(x.y_f32, ...)`, `unused_mut`, `allocate_new_ui`, xóa `ensure_plain_font_note`): cảnh báo kiểm thử giảm từ **58 → 3**.
+5. **Bằng chứng kiểm thử thực tế:**
+   - `cargo test --release`: **53/53 bài đạt (0 lỗi, 1.48s)** (`D:\dev\Markdown Tabs\logs\test-v1.0.0.log`).
+   - `MarkdownTabs.exe`: `14,115,840` bytes tại `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`.
+   - **Word COM thật:** `Test-Xuat-file_v1.0.0.docx` (`4` trang, `3` bảng, `9` `InlineShapes`, `22` `OMaths`).
+   - **Edge thật:** `Test-Xuat-file_v1.0.0.html` (`D:\dev\Markdown Tabs\screenshots\html-v1.0.0.png`).
+   - **PDF sạch thật:** `Test-v1.0.0-Clean.pdf` (`45,099` bytes, magic `%PDF-`).

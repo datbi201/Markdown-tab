@@ -446,7 +446,7 @@ fn collapse_ws_ascii(s: &str) -> String {
 // ------------------------------------------------------------------- fix chinh
 pub fn fix(text: &str, o: &Opts) -> (String, Vec<Change>) {
     let mut ch: Vec<Change> = Vec::new();
-    let mut add = |label: &'static str, count: usize, ch: &mut Vec<Change>| {
+    let add = |label: &'static str, count: usize, ch: &mut Vec<Change>| {
         if count > 0 {
             ch.push(Change { label, count });
         }

@@ -23,7 +23,8 @@ Chỉ lưu mã nguồn git và các gói phát hành chính thức:
     - `src/main.rs` — Vòng lặp ứng dụng, AST/parser Markdown, bảo vệ `$` tiền tệ, giao diện Sáng / Giấy ấm (Sepia) / Tối, trình xem, trình soạn thảo, lịch sử tab & lưu phiên theo từng tệp, Undo/Redo.
     - `src/features.rs` — Thanh đỉnh 2 tầng, thanh công cụ nhóm màu, Bảng lệnh nhanh (`Ctrl+Shift+P`), hộp thoại sửa lỗi/thống kê/phím tắt, xuất HTML/PDF/DOCX/MD/TXT.
     - `src/math.rs` — Bộ phân tích & vẽ công thức toán học (font serif `MathFont`, đa dòng `\\`, ma trận, hệ phương trình `cases`), xuất OMML (Word) và MathML (HTML).
-    - `src/docx.rs` — Đóng gói tệp `.docx` chuẩn OOXML.
+    - `src/docx.rs` — Đóng gói tệp `.docx` chuẩn OOXML (`DocxOpts`, khổ dọc/ngang, lề, đánh số đề mục, Mục lục tự động, Header/Footer + số trang `Trang X / Y`).
+    - `src/export.rs` — Tự dò Microsoft Edge / Google Chrome xuất PDF sạch (`--no-pdf-header-footer`) và gom tệp xuất hàng loạt (`BatchConfig`).
     - `src/fixer.rs` & `src/vn_tables.rs` — Sửa lỗi trình bày, font cũ TCVN3/VNI, ký tự Symbol/MathType, kiểm tra công thức.
     - `src/media.rs` — Xử lý ảnh cục bộ, `data:`, `http(s)` và thẻ HTML `<img>`.
     - `src/syntax.rs` — Tô màu cú pháp nội bộ (Python, Shell/PowerShell, SQL, JSON, YAML, Rust, HTML/CSS/JS, LaTeX) cho cả egui và HTML.

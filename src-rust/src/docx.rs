@@ -20,6 +20,94 @@ const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 const NS_M: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const REL_HYPERLINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const REL_HEADER: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+const REL_FOOTER: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+
+/// Tuy chon xuat Word (.docx) chuyen nghiep (luu vao session.json).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DocxOpts {
+    #[serde(default = "def_paper")]
+    pub paper: String,       // "A4" | "Letter"
+    #[serde(default)]
+    pub landscape: bool,
+    #[serde(default = "def_font")]
+    pub font: String,        // "Times New Roman" | "Arial" | "Segoe UI" | "Inter"
+    #[serde(default = "def_font_pt")]
+    pub font_pt: u16,        // 10, 11, 12, 13
+    #[serde(default = "def_line_mult")]
+    pub line_mult: u16,      // 100 (=1.0), 115 (=1.15), 130 (=1.3), 150 (=1.5)
+    #[serde(default = "def_margin")]
+    pub margin: String,      // "binding" | "standard" | "narrow"
+    #[serde(default)]
+    pub auto_number: bool,
+    #[serde(default)]
+    pub insert_toc: bool,
+    #[serde(default)]
+    pub header_text: String,
+    #[serde(default)]
+    pub footer_text: String,
+    #[serde(default)]
+    pub page_numbers: bool,
+}
+
+fn def_paper() -> String { "A4".into() }
+fn def_font() -> String { "Times New Roman".into() }
+fn def_font_pt() -> u16 { 12 }
+fn def_line_mult() -> u16 { 130 }
+fn def_margin() -> String { "binding".into() }
+
+impl Default for DocxOpts {
+    fn default() -> Self {
+        Self::compact_preset()
+    }
+}
+
+impl DocxOpts {
+    pub fn report_vn() -> Self {
+        Self {
+            paper: "A4".into(),
+            landscape: false,
+            font: "Times New Roman".into(),
+            font_pt: 12,
+            line_mult: 130,
+            margin: "binding".into(),
+            auto_number: true,
+            insert_toc: true,
+            header_text: String::new(),
+            footer_text: String::new(),
+            page_numbers: true,
+        }
+    }
+
+    pub fn compact_preset() -> Self {
+        Self {
+            paper: "A4".into(),
+            landscape: false,
+            font: "Calibri".into(),
+            font_pt: 11,
+            line_mult: 110,
+            margin: "standard".into(),
+            auto_number: false,
+            insert_toc: false,
+            header_text: String::new(),
+            footer_text: String::new(),
+            page_numbers: false,
+        }
+    }
+
+    /// (pg_w, pg_h, top, right, bottom, left, content_twips)
+    fn page_metrics(&self) -> (i64, i64, i64, i64, i64, i64, i64) {
+        let (pw0, ph0) = if self.paper == "Letter" { (12240, 15840) } else { (11906, 16838) };
+        let (pw, ph) = if self.landscape { (ph0, pw0) } else { (pw0, ph0) };
+        let (top, right, bottom, left) = match self.margin.as_str() {
+            "narrow" => (720, 720, 720, 720),          // 1.27 cm
+            "binding" => (1134, 1134, 1134, 1701),     // T/P/D 2.0 cm, Trai 3.0 cm
+            _ => (1134, 1134, 1134, 1134),             // 2.0 cm deu
+        };
+        let content_tw = (pw - left - right).max(3600);
+        (pw, ph, top, right, bottom, left, content_tw)
+    }
+}
 
 /// Thoat ky tu XML, bo ky tu khong hop le (control chars, U+FFFE/FFFF, surrogate khong the xuat hien trong &str).
 pub fn xml_escape(s: &str) -> String {
@@ -71,6 +159,9 @@ struct Ctx {
     remote: HashMap<String, Vec<u8>>,
     /// be rong toi da cua anh hien tai (EMU): 16.5 cm trong van ban, hep hon trong o bang
     max_img_emu: f64,
+    content_twips: i64,
+    auto_number: bool,
+    heading_nums: [usize; 6],
 }
 
 const PAGE_IMG_EMU: f64 = 5_940_000.0;
@@ -270,7 +361,22 @@ fn blocks_xml(blocks: &[Block], ctx: &mut Ctx, out: &mut String, level: usize, i
         match b {
             Block::Paragraph(spans) => out.push_str(&para(spans, ctx, "<w:spacing w:after=\"120\"/>")),
             Block::Heading(lvl, spans, _) => {
-                out.push_str(&para(spans, ctx, &format!("<w:pStyle w:val=\"Heading{}\"/>", (*lvl).clamp(1, 6))))
+                let lv = (*lvl).clamp(1, 6) as usize;
+                let mut h_spans = spans.clone();
+                if ctx.auto_number {
+                    ctx.heading_nums[lv - 1] += 1;
+                    for j in lv..6 {
+                        ctx.heading_nums[j] = 0;
+                    }
+                    let num_str: String = ctx.heading_nums[..lv]
+                        .iter()
+                        .filter(|&&n| n > 0)
+                        .map(|n| n.to_string())
+                        .collect::<Vec<_>>()
+                        .join(".");
+                    h_spans.insert(0, Span::plain(format!("{num_str}. ")));
+                }
+                out.push_str(&para(&h_spans, ctx, &format!("<w:pStyle w:val=\"Heading{lv}\"/>")));
             }
             Block::Code(_, text) => {
                 let lines: Vec<&str> = text.trim_end_matches('\n').split('\n').collect();
@@ -354,8 +460,8 @@ fn blocks_xml(blocks: &[Block], ctx: &mut Ctx, out: &mut String, level: usize, i
             }
             Block::Table { head, rows, aligns } => {
                 let cols = head.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0)).max(1);
-                // trong o danh sach/trich dan khong co indent rieng cho bang, nen dung toan bo be rong trang (9638 twips)
-                let widths = col_widths(head, rows, cols, 9638);
+                let tw = ctx.content_twips.max(4000);
+                let widths = col_widths(head, rows, cols, tw);
                 let bd = |n: &str| format!("<w:{n} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"BFBFBF\"/>");
                 let mut tbl = format!(
                     "<w:tbl><w:tblPr><w:tblW w:w=\"{}\" w:type=\"dxa\"/><w:tblBorders>{}{}{}{}{}{}</w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr>",
@@ -371,7 +477,7 @@ fn blocks_xml(blocks: &[Block], ctx: &mut Ctx, out: &mut String, level: usize, i
                     Some(Align::Right) => "<w:jc w:val=\"right\"/>",
                     _ => "",
                 };
-                let mut emit_row = |cells: &Vec<Vec<Span>>, header: bool, ctx: &mut Ctx, tbl: &mut String| {
+                let emit_row = |cells: &Vec<Vec<Span>>, header: bool, ctx: &mut Ctx, tbl: &mut String| {
                     tbl.push_str("<w:tr><w:trPr><w:cantSplit/>");
                     if header {
                         tbl.push_str("<w:tblHeader/>");
@@ -426,22 +532,106 @@ fn blocks_xml(blocks: &[Block], ctx: &mut Ctx, out: &mut String, level: usize, i
     }
 }
 
-fn styles_xml() -> String {
-    let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:styles xmlns:w=\"{NS_W}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:eastAsia=\"Calibri\" w:cs=\"Calibri\"/><w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"vi-VN\" w:eastAsia=\"en-US\" w:bidi=\"ar-SA\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"120\" w:line=\"264\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>");
+fn styles_xml(opts: &DocxOpts) -> String {
+    let f = xml_escape(&opts.font);
+    let sz_half = (opts.font_pt.clamp(8, 20) * 2).to_string();
+    let line_tw = ((opts.line_mult.clamp(100, 200) as f32 / 100.0) * 240.0).round() as i32;
+    let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:styles xmlns:w=\"{NS_W}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"{f}\" w:hAnsi=\"{f}\" w:eastAsia=\"{f}\" w:cs=\"{f}\"/><w:sz w:val=\"{sz_half}\"/><w:szCs w:val=\"{sz_half}\"/><w:lang w:val=\"vi-VN\" w:eastAsia=\"en-US\" w:bidi=\"ar-SA\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"120\" w:line=\"{line_tw}\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>");
     s.push_str("<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>");
     s.push_str("<w:style w:type=\"character\" w:default=\"1\" w:styleId=\"DefaultParagraphFont\"><w:name w:val=\"Default Paragraph Font\"/><w:uiPriority w:val=\"1\"/><w:semiHidden/><w:unhideWhenUsed/></w:style>");
     s.push_str("<w:style w:type=\"table\" w:default=\"1\" w:styleId=\"TableNormal\"><w:name w:val=\"Normal Table\"/><w:uiPriority w:val=\"99\"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w=\"0\" w:type=\"dxa\"/><w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"108\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"108\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr></w:style>");
     s.push_str("<w:style w:type=\"numbering\" w:default=\"1\" w:styleId=\"NoList\"><w:name w:val=\"No List\"/><w:uiPriority w:val=\"99\"/><w:semiHidden/><w:unhideWhenUsed/></w:style>");
-    let heads = [(1, 40, "154273"), (2, 32, "154273"), (3, 28, "24292F"), (4, 24, "24292F"), (5, 22, "24292F"), (6, 22, "24292F")];
+    let base_pt = opts.font_pt.clamp(8, 20) as i32;
+    let heads = [
+        (1, (base_pt + 7) * 2, "154273"),
+        (2, (base_pt + 4) * 2, "154273"),
+        (3, (base_pt + 2) * 2, "24292F"),
+        (4, (base_pt + 1) * 2, "24292F"),
+        (5, base_pt * 2, "24292F"),
+        (6, base_pt * 2, "24292F"),
+    ];
     for (lvl, sz, color) in heads {
         s.push_str(&format!(
             "<w:style w:type=\"paragraph\" w:styleId=\"Heading{lvl}\"><w:name w:val=\"heading {lvl}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:uiPriority w:val=\"9\"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before=\"{}\" w:after=\"120\"/><w:outlineLvl w:val=\"{}\"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val=\"{color}\"/><w:sz w:val=\"{sz}\"/><w:szCs w:val=\"{sz}\"/></w:rPr></w:style>",
-            if lvl == 1 { 480 } else { 320 },
+            if lvl == 1 { 420 } else { 280 },
             lvl - 1
         ));
     }
     s.push_str("</w:styles>");
     s
+}
+
+fn build_toc_xml(blocks: &[Block], auto_number: bool) -> String {
+    let mut nums = [0usize; 6];
+    let mut preview_lines = String::new();
+    for b in blocks {
+        if let Block::Heading(lvl, spans, _) = b {
+            let lv = (*lvl).clamp(1, 6) as usize;
+            if lv > 3 {
+                continue;
+            }
+            let mut label = String::new();
+            if auto_number {
+                nums[lv - 1] += 1;
+                for j in lv..6 {
+                    nums[j] = 0;
+                }
+                let nstr: String = nums[..lv].iter().filter(|&&n| n > 0).map(|n| n.to_string()).collect::<Vec<_>>().join(".");
+                label.push_str(&format!("{nstr}. "));
+            }
+            for s in spans {
+                label.push_str(&s.text);
+            }
+            let ind = (lv - 1) * 280;
+            preview_lines.push_str(&format!(
+                "<w:p><w:pPr><w:spacing w:after=\"40\"/><w:ind w:left=\"{ind}\"/></w:pPr><w:r><w:rPr><w:color w:val=\"334155\"/><w:sz w:val=\"21\"/><w:szCs w:val=\"21\"/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+                xml_escape(label.trim())
+            ));
+        }
+    }
+    if preview_lines.is_empty() {
+        preview_lines.push_str("<w:p><w:r><w:t>(Chưa có tiêu đề)</w:t></w:r></w:p>");
+    }
+    format!(
+        "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Mục lục</w:t></w:r></w:p>\
+         <w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-3\" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r></w:p>\
+         {preview_lines}\
+         <w:p><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>\
+         <w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
+    )
+}
+
+fn header_xml(text: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:hdr xmlns:w=\"{NS_W}\"><w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"CBD5E1\"/></w:pBdr><w:jc w:val=\"right\"/></w:pPr><w:r><w:rPr><w:color w:val=\"64748B\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p></w:hdr>",
+        xml_escape(text)
+    )
+}
+
+fn footer_xml(text: &str, page_numbers: bool) -> String {
+    let mut runs = String::new();
+    if !text.trim().is_empty() {
+        runs.push_str(&format!(
+            "<w:r><w:rPr><w:color w:val=\"64748B\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            xml_escape(text)
+        ));
+    }
+    if page_numbers {
+        let sep = if text.trim().is_empty() { "" } else { "  ·  " };
+        runs.push_str(&format!(
+            "<w:r><w:rPr><w:color w:val=\"64748B\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr><w:t xml:space=\"preserve\">{sep}Trang </w:t></w:r>\
+             <w:r><w:rPr><w:color w:val=\"334155\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+             <w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r>\
+             <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>\
+             <w:r><w:rPr><w:color w:val=\"64748B\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr><w:t xml:space=\"preserve\"> / </w:t></w:r>\
+             <w:r><w:rPr><w:color w:val=\"334155\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+             <w:r><w:instrText xml:space=\"preserve\"> NUMPAGES </w:instrText></w:r>\
+             <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+        ));
+    }
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:ftr xmlns:w=\"{NS_W}\"><w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"CBD5E1\"/></w:pBdr><w:jc w:val=\"center\"/></w:pPr>{runs}</w:p></w:ftr>"
+    )
 }
 
 fn numbering_xml(nums: &[bool]) -> String {
@@ -502,24 +692,59 @@ fn iso_now() -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, (rem % 3600) / 60, rem % 60)
 }
 
-/// Dong goi DOCX tu AST. `title` dua vao docProps.
+/// Dong goi DOCX tu AST (mac dinh tuong thich v0.5-v0.9).
 pub fn build(blocks: &[Block], doc_dir: &Path, title: &str, version: &str) -> Option<Vec<u8>> {
+    build_with_opts(blocks, doc_dir, title, version, &DocxOpts::default())
+}
+
+/// Dong goi DOCX tu AST kem tuy chon bao cao chuyen nghiep (v1.0.0).
+pub fn build_with_opts(blocks: &[Block], doc_dir: &Path, title: &str, version: &str, dopt: &DocxOpts) -> Option<Vec<u8>> {
+    let (pg_w, pg_h, m_top, m_right, m_bottom, m_left, content_tw) = dopt.page_metrics();
+    let max_img_emu = ((content_tw as f64 / 9638.0) * PAGE_IMG_EMU).min(9_000_000.0);
     // anh http(s): tai truoc (song song, toi da 12 giay moi anh) de nhung that vao Word
     let mut urls = Vec::new();
     media::collect_remote_images(blocks, &mut urls);
     let remote = if urls.is_empty() { HashMap::new() } else { media::fetch_many(&urls) };
-    let mut ctx = Ctx { rels: Vec::new(), media: Vec::new(), nums: Vec::new(), next_rel: 0, next_docpr: 0, doc_dir: doc_dir.to_path_buf(), remote, max_img_emu: PAGE_IMG_EMU };
+    let mut ctx = Ctx {
+        rels: Vec::new(),
+        media: Vec::new(),
+        nums: Vec::new(),
+        next_rel: 0,
+        next_docpr: 0,
+        doc_dir: doc_dir.to_path_buf(),
+        remote,
+        max_img_emu,
+        content_twips: content_tw,
+        auto_number: dopt.auto_number,
+        heading_nums: [0; 6],
+    };
     let mut body = String::new();
+    if dopt.insert_toc {
+        body.push_str(&build_toc_xml(blocks, dopt.auto_number));
+    }
     blocks_xml(blocks, &mut ctx, &mut body, 0, false);
     if body.is_empty() {
         body.push_str("<w:p/>");
     }
+    let has_header = !dopt.header_text.trim().is_empty();
+    let has_footer = !dopt.footer_text.trim().is_empty() || dopt.page_numbers;
+    let mut sect_hf = String::new();
+    if has_header {
+        let rid = ctx.add_rel(REL_HEADER, "header1.xml");
+        sect_hf.push_str(&format!("<w:headerReference w:type=\"default\" r:id=\"{rid}\"/>"));
+    }
+    if has_footer {
+        let rid = ctx.add_rel(REL_FOOTER, "footer1.xml");
+        sect_hf.push_str(&format!("<w:footerReference w:type=\"default\" r:id=\"{rid}\"/>"));
+    }
+    let orient = if dopt.landscape { " w:orient=\"landscape\"" } else { "" };
     let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\" xmlns:m=\"{NS_M}\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\" xmlns:m=\"{NS_M}\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><w:body>{body}<w:sectPr>{sect_hf}<w:pgSz w:w=\"{pg_w}\" w:h=\"{pg_h}\"{orient}/><w:pgMar w:top=\"{m_top}\" w:right=\"{m_right}\" w:bottom=\"{m_bottom}\" w:left=\"{m_left}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>"
     );
     let numbering = numbering_xml(&ctx.nums);
+    let upd_fields = if dopt.insert_toc || dopt.page_numbers { "<w:updateFields w:val=\"true\"/>" } else { "" };
     let settings = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:settings xmlns:w=\"{NS_W}\" xmlns:m=\"{NS_M}\"><w:zoom w:percent=\"100\"/><w:defaultTabStop w:val=\"720\"/><w:characterSpacingControl w:val=\"doNotCompress\"/><w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat><m:mathPr><m:mathFont m:val=\"Cambria Math\"/><m:brkBin m:val=\"before\"/><m:brkBinSub m:val=\"--\"/><m:smallFrac m:val=\"0\"/><m:dispDef/><m:lMargin m:val=\"0\"/><m:rMargin m:val=\"0\"/><m:defJc m:val=\"centerGroup\"/><m:wrapIndent m:val=\"1440\"/><m:intLim m:val=\"subSup\"/><m:naryLim m:val=\"undOvr\"/></m:mathPr><w:themeFontLang w:val=\"vi-VN\"/></w:settings>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:settings xmlns:w=\"{NS_W}\" xmlns:m=\"{NS_M}\"><w:zoom w:percent=\"100\"/><w:defaultTabStop w:val=\"720\"/><w:characterSpacingControl w:val=\"doNotCompress\"/>{upd_fields}<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat><m:mathPr><m:mathFont m:val=\"Cambria Math\"/><m:brkBin m:val=\"before\"/><m:brkBinSub m:val=\"--\"/><m:smallFrac m:val=\"0\"/><m:dispDef/><m:lMargin m:val=\"0\"/><m:rMargin m:val=\"0\"/><m:defJc m:val=\"centerGroup\"/><m:wrapIndent m:val=\"1440\"/><m:intLim m:val=\"subSup\"/><m:naryLim m:val=\"undOvr\"/></m:mathPr><w:themeFontLang w:val=\"vi-VN\"/></w:settings>"
     );
     let mut rels = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{NS_R}/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"{NS_R}/numbering\" Target=\"numbering.xml\"/><Relationship Id=\"rId3\" Type=\"{NS_R}/settings\" Target=\"settings.xml\"/>"
@@ -533,7 +758,16 @@ pub fn build(blocks: &[Block], doc_dir: &Path, title: &str, version: &str) -> Op
     }
     rels.push_str("</Relationships>");
     let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/><Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/></Relationships>";
-    let content_types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Default Extension=\"gif\" ContentType=\"image/gif\"/><Default Extension=\"bmp\" ContentType=\"image/bmp\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/><Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/><Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/></Types>";
+    let mut extra_ct = String::new();
+    if has_header {
+        extra_ct.push_str("<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>");
+    }
+    if has_footer {
+        extra_ct.push_str("<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
+    }
+    let content_types = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Default Extension=\"gif\" ContentType=\"image/gif\"/><Default Extension=\"bmp\" ContentType=\"image/bmp\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>{extra_ct}<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/><Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/></Types>"
+    );
     let now = iso_now();
     let core = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>{}</dc:title><dc:creator>Markdown Tabs</dc:creator><cp:lastModifiedBy>Markdown Tabs</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">{now}</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">{now}</dcterms:modified></cp:coreProperties>",
@@ -546,7 +780,7 @@ pub fn build(blocks: &[Block], doc_dir: &Path, title: &str, version: &str) -> Op
     // [Content_Types].xml phai dung dau tien trong zip
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let mut put = |zw: &mut zip::ZipWriter<std::io::Cursor<Vec<u8>>>, name: &str, data: &[u8]| -> Option<()> {
+    let put = |zw: &mut zip::ZipWriter<std::io::Cursor<Vec<u8>>>, name: &str, data: &[u8]| -> Option<()> {
         zw.start_file(name, opts).ok()?;
         zw.write_all(data).ok()?;
         Some(())
@@ -556,9 +790,15 @@ pub fn build(blocks: &[Block], doc_dir: &Path, title: &str, version: &str) -> Op
     put(&mut zw, "docProps/core.xml", core.as_bytes())?;
     put(&mut zw, "docProps/app.xml", app.as_bytes())?;
     put(&mut zw, "word/document.xml", document.as_bytes())?;
-    put(&mut zw, "word/styles.xml", styles_xml().as_bytes())?;
+    put(&mut zw, "word/styles.xml", styles_xml(dopt).as_bytes())?;
     put(&mut zw, "word/numbering.xml", numbering.as_bytes())?;
     put(&mut zw, "word/settings.xml", settings.as_bytes())?;
+    if has_header {
+        put(&mut zw, "word/header1.xml", header_xml(&dopt.header_text).as_bytes())?;
+    }
+    if has_footer {
+        put(&mut zw, "word/footer1.xml", footer_xml(&dopt.footer_text, dopt.page_numbers).as_bytes())?;
+    }
     put(&mut zw, "word/_rels/document.xml.rels", rels.as_bytes())?;
     for (name, data) in &ctx.media {
         put(&mut zw, &format!("word/media/{name}"), data)?;
@@ -589,5 +829,26 @@ mod tests {
         let bytes = build(&blocks, &dir, "Test", "0.5.0").unwrap();
         let out = std::env::var("MDT_OUT").unwrap_or_else(|_| std::env::temp_dir().join("mdt-test-sample.docx").to_string_lossy().into_owned());
         std::fs::write(out, bytes).unwrap();
+    }
+
+    #[test]
+    fn docx_report_vn_opts_produce_toc_hf_and_numbering() {
+        let md = "# Tổng quan\n\nNội dung.\n\n## Chi tiết\n\n> [!WARNING]\n> Cảnh báo.\n";
+        let blocks = crate::parse_markdown(md);
+        let mut opts = DocxOpts::report_vn();
+        opts.header_text = "Báo cáo thử nghiệm".into();
+        opts.footer_text = "Tài liệu nội bộ".into();
+        opts.landscape = true;
+        let bytes = build_with_opts(&blocks, Path::new("."), "Test", "1.0.0", &opts).unwrap();
+        let mut za = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names: Vec<String> = za.file_names().map(|s| s.to_string()).collect();
+        assert!(names.iter().any(|n| n == "word/header1.xml"), "{names:?}");
+        assert!(names.iter().any(|n| n == "word/footer1.xml"), "{names:?}");
+        use std::io::Read as _;
+        let mut doc_xml = String::new();
+        za.by_name("word/document.xml").unwrap().read_to_string(&mut doc_xml).unwrap();
+        assert!(doc_xml.contains("w:orient=\"landscape\""), "phai co landscape");
+        assert!(doc_xml.contains("TOC \\o \"1-3\""), "phai co field TOC");
+        assert!(doc_xml.contains("1. ") && doc_xml.contains("1.1. "), "phai danh so muc tu dong");
     }
 }

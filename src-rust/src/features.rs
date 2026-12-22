@@ -1,4 +1,4 @@
-//! Giao dien ribbon (File / Dinh dang / Chen / Xem / Xuat / Cong cu / Tro giup),
+﻿//! Giao dien ribbon (File / Dinh dang / Chen / Xem / Xuat / Cong cu / Tro giup),
 //! tep gan day, hop thoai sua loi, kiem tra cong thuc, thong ke, tro giup...
 
 use super::*;
@@ -80,7 +80,7 @@ pub fn ibtn_w(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, enabled: bool,
             painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
         }
         if selected {
-            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0, mix(bg, ac, 0.55)));
+            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, mix(bg, ac, 0.55)));
         }
         let _ = hue;
         let mut col = if selected || hovered {
@@ -127,7 +127,7 @@ fn icon_menu_impl(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, close: egu
             painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
         }
         if open {
-            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0, mix(bg, ac, 0.55)));
+            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, mix(bg, ac, 0.55)));
         }
         let col = if open || hovered { ac } else if dark { rgb(203, 213, 225) } else { rgb(51, 65, 85) };
         icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.left() + 14.5, rect.center().y), egui::vec2(17.5, 17.5)), icon, col);
@@ -268,7 +268,7 @@ fn ast_to_text(blocks: &[Block], out: &mut String, depth: usize) {
 }
 
 fn count_blocks(blocks: &[Block], st: &mut Stats) {
-    let mut spans = |sp: &[Span], st: &mut Stats| {
+    let spans = |sp: &[Span], st: &mut Stats| {
         for s in sp {
             if s.link.is_some() {
                 st.links += 1;
@@ -735,7 +735,8 @@ impl App {
         let doc = self.docs.get(self.active)?;
         let title = doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Tài liệu".into());
         let doc_dir = doc.path.as_ref().and_then(|p| p.parent().map(|x| x.to_path_buf())).unwrap_or_else(|| PathBuf::from("."));
-        Some(html_from_markdown(&doc.text, &title, auto_print, &doc_dir))
+        let init_theme = match self.theme_mode { 1 => "sepia", 2 => "dark", _ => "light" };
+        Some(html_from_markdown_rich(&doc.text, &title, auto_print, &doc_dir, init_theme, !auto_print))
     }
 
     pub fn export_html(&mut self) {
@@ -779,7 +780,30 @@ impl App {
         }
     }
 
-    /// In / lưu PDF: mở bản HTML trong trình duyệt mặc định, hộp thoại In tự bật (chọn "Lưu thành PDF").
+    /// Xuat PDF sach truc tiep qua Edge/Chrome headless (--no-pdf-header-footer); du phong mo trinh duyet.
+    pub fn export_pdf_direct(&mut self, ctx: &egui::Context) {
+        if crate::export::find_browser_for_pdf().is_none() {
+            self.export_pdf(ctx);
+            return;
+        }
+        let Some(doc) = self.docs.get(self.active) else { return };
+        let stem = doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "tai-lieu".into());
+        let doc_dir = doc.path.as_ref().and_then(|p| p.parent().map(|x| x.to_path_buf())).unwrap_or_else(|| PathBuf::from("."));
+        let html = html_from_markdown_rich(&doc.text, &stem, false, &doc_dir, "light", false);
+        if let Some(out_pdf) = rfd::FileDialog::new()
+            .set_title("Xuất PDF sạch (không dính đường dẫn file:///)")
+            .set_file_name(format!("{stem}.pdf"))
+            .add_filter("PDF", &["pdf"])
+            .save_file()
+        {
+            match crate::export::export_clean_pdf(&html, &out_pdf) {
+                Ok(()) => self.status = format!("Đã xuất PDF sạch: {}", out_pdf.display()),
+                Err(e) => self.status = format!("Lỗi xuất PDF: {e}"),
+            }
+        }
+    }
+
+    /// In / lưu PDF dự phòng: mở bản HTML trong trình duyệt mặc định, hộp thoại In tự bật.
     pub fn export_pdf(&mut self, ctx: &egui::Context) {
         let Some(html) = self.build_html(true) else { return };
         let dir = std::env::temp_dir().join("MarkdownTabs");
@@ -804,16 +828,23 @@ impl App {
     }
 
     pub fn export_docx(&mut self) {
+        self.docx_dlg_open = true;
+    }
+
+    fn run_export_docx_now(&mut self) {
         let Some(doc) = self.docs.get(self.active) else { return };
         let doc_dir = doc.path.as_ref().and_then(|p| p.parent().map(|x| x.to_path_buf())).unwrap_or_else(|| PathBuf::from("."));
         let stem = doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Tài liệu".into());
-        let Some(bytes) = docx::build(&doc.ast, &doc_dir, &stem, VERSION) else {
+        let Some(bytes) = docx::build_with_opts(&doc.ast, &doc_dir, &stem, VERSION, &self.docx_opts) else {
             self.status = "Lỗi khi tạo file DOCX.".into();
             return;
         };
         if let Some(path) = rfd::FileDialog::new().set_title("Xuất file DOCX").add_filter("Word", &["docx"]).set_file_name(format!("{stem}.docx")).save_file() {
             match std::fs::write(&path, &bytes) {
-                Ok(()) => self.status = format!("Đã xuất DOCX: {}", path.display()),
+                Ok(()) => {
+                    self.persist_session();
+                    self.status = format!("Đã xuất DOCX: {}", path.display());
+                }
                 Err(e) => self.status = format!("Lỗi ghi DOCX: {e}"),
             }
         }
@@ -917,7 +948,7 @@ impl App {
             .frame(
                 egui::Frame::default()
                     .fill(tabstrip_fill(dark))
-                    .stroke(egui::Stroke::new(1.0, border_color(dark)))
+                    .stroke(egui::Stroke::new(1.0_f32, border_color(dark)))
                     .inner_margin(egui::Margin { left: 8.0, right: 10.0, top: 4.0, bottom: 4.0 }),
             )
             .show(ctx, |ui| {
@@ -1296,7 +1327,7 @@ impl App {
             .frame(
                 egui::Frame::default()
                     .fill(chrome_fill(dark))
-                    .stroke(egui::Stroke::new(1.0, border_color(dark)))
+                    .stroke(egui::Stroke::new(1.0_f32, border_color(dark)))
                     .inner_margin(egui::Margin::symmetric(10.0, 3.0)),
             )
             .show(ctx, |ui| {
@@ -1378,11 +1409,18 @@ impl App {
                                     .on_hover_text(tip)
                                     .clicked()
                             };
-                            if ebtn("Word", "Xuất Word (.docx) — có ảnh, bảng, công thức OMML") { self.export_docx(); }
-                            if ebtn("PDF", "Xuất PDF (.pdf)") { self.export_pdf(ctx); }
+                            if ebtn("Word", "Tùy chọn & Xuất Word (.docx) — A4/Letter, Header/Footer, TOC, OMML") { self.export_docx(); }
+                            if ebtn("PDF", "Xuất PDF sạch (.pdf) trực tiếp qua Edge/Chrome headless") { self.export_pdf_direct(ctx); }
                             if ebtn("MD", "Xuất bản sao Markdown (.md)") { self.export_md(); }
-                            if ebtn("HTML", "Xuất HTML (.html) độc lập, nhúng ảnh & bảo vệ $") { self.export_html(); }
+                            if ebtn("HTML", "Xuất HTML (.html) độc lập (Mục lục nổi, 3 giao diện, MathType/LaTeX)") { self.export_html(); }
                             if ebtn("In", "In tài liệu (Ctrl+P)") { self.export_pdf(ctx); }
+                            if ebtn("Lô…", "Xuất hàng loạt nhiều tab / cả thư mục") {
+                                if let Some(dir) = self.docs.get(self.active).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) {
+                                    self.batch_cfg.out_dir = dir.join("exports");
+                                }
+                                self.batch_report.clear();
+                                self.batch_open = true;
+                            }
                         });
 
                     vsep(ui);
@@ -1611,7 +1649,7 @@ impl App {
             ui.set_max_width(sp_view_w);
             egui::Frame::default()
                 .fill(content_fill(self.dark))
-                .stroke(egui::Stroke::new(1.0, border_color(self.dark)))
+                .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
                 .rounding(egui::Rounding::same(12.0))
                 .outer_margin(egui::Margin { left: pad_x, right: pad_x, top: 28.0, bottom: 28.0 })
                 .inner_margin(egui::Margin::symmetric(28.0, 28.0))
@@ -1978,8 +2016,9 @@ impl App {
         } else {
             let items: &[(&'static str, &'static str, &'static str, &'static str)] = &[
                 ("math", "Chuyển hiển thị công thức: MathType ⇄ LaTeX", "mathtype latex cong thuc", "Alt+M"),
-                ("word", "Xuất Word (.docx)", "xuat word docx", ""),
-                ("pdf", "Xuất PDF (.pdf)", "xuat pdf", ""),
+                ("word", "Xuất Word (.docx) — Tùy chọn…", "xuat word docx", ""),
+                ("pdf", "Xuất PDF sạch (.pdf)", "xuat pdf", ""),
+                ("batch", "Xuất hàng loạt nhiều tệp…", "xuat hang loat batch", ""),
                 ("md", "Xuất Markdown (.md)", "xuat md markdown", ""),
                 ("html", "Xuất HTML (.html) độc lập", "xuat html", ""),
                 ("print", "In tài liệu", "in print", "Ctrl+P"),
@@ -2121,7 +2160,12 @@ impl App {
                 CmdAct::BuiltIn(id) => match id {
                     "math" => self.set_math_mode_latex(!self.math_mode_latex),
                     "word" => self.export_docx(),
-                    "pdf" | "print" => self.export_pdf(ctx),
+                    "pdf" => self.export_pdf_direct(ctx),
+                    "print" => self.export_pdf(ctx),
+                    "batch" => {
+                        self.batch_report.clear();
+                        self.batch_open = true;
+                    }
                     "md" => self.export_md(),
                     "html" => self.export_html(),
                     "undo" => self.undo_active(),
@@ -2162,6 +2206,240 @@ impl App {
             }
         }
     }
+    // ---- v1.0.0: Hop thoai Tuy chon xuat Word (.docx) & Xuat hang loat ----
+    pub fn ui_export_dialogs(&mut self, ctx: &egui::Context) {
+        if self.docx_dlg_open {
+            let mut open = self.docx_dlg_open;
+            let mut do_export = false;
+            let mut cancel = false;
+            egui::Window::new("Tùy chọn xuất Word (.docx)")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(500.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Mẫu nhanh:").strong());
+                        if ui.button("Báo cáo kỹ thuật VN").clicked() {
+                            let h = self.docx_opts.header_text.clone();
+                            let f = self.docx_opts.footer_text.clone();
+                            self.docx_opts = docx::DocxOpts::report_vn();
+                            self.docx_opts.header_text = h;
+                            self.docx_opts.footer_text = f;
+                        }
+                        if ui.button("Bản gọn đọc nhanh").clicked() {
+                            self.docx_opts = docx::DocxOpts::compact_preset();
+                        }
+                    });
+                    ui.separator();
+                    egui::Grid::new("docx-opts-grid").num_columns(2).spacing([18.0, 8.0]).show(ui, |ui| {
+                        ui.label("Khổ giấy:");
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut self.docx_opts.paper, "A4".into(), "A4");
+                            ui.selectable_value(&mut self.docx_opts.paper, "Letter".into(), "Letter");
+                            ui.separator();
+                            ui.selectable_value(&mut self.docx_opts.landscape, false, "Dọc");
+                            ui.selectable_value(&mut self.docx_opts.landscape, true, "Ngang");
+                        });
+                        ui.end_row();
+
+                        ui.label("Font chữ chính:");
+                        ui.horizontal(|ui| {
+                            for f in ["Times New Roman", "Arial", "Segoe UI", "Calibri"] {
+                                ui.selectable_value(&mut self.docx_opts.font, f.into(), f);
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label("Cỡ chữ thân (pt):");
+                        ui.horizontal(|ui| {
+                            for sz in [10u16, 11, 12, 13] {
+                                ui.selectable_value(&mut self.docx_opts.font_pt, sz, format!("{sz} pt"));
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label("Giãn dòng:");
+                        ui.horizontal(|ui| {
+                            for (m, lbl) in [(100u16, "1.0"), (115, "1.15"), (130, "1.3"), (150, "1.5")] {
+                                ui.selectable_value(&mut self.docx_opts.line_mult, m, lbl);
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label("Lề trang:");
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut self.docx_opts.margin, "binding".into(), "Đóng quyển (T 3·P 2 cm)");
+                            ui.selectable_value(&mut self.docx_opts.margin, "standard".into(), "Chuẩn (2 cm)");
+                            ui.selectable_value(&mut self.docx_opts.margin, "narrow".into(), "Hẹp (1.27 cm)");
+                        });
+                        ui.end_row();
+
+                        ui.label("Tiêu đề đầu trang:");
+                        ui.add(egui::TextEdit::singleline(&mut self.docx_opts.header_text).hint_text("(Để trống nếu không dùng)").desired_width(290.0));
+                        ui.end_row();
+
+                        ui.label("Chữ chân trang:");
+                        ui.add(egui::TextEdit::singleline(&mut self.docx_opts.footer_text).hint_text("Vd: Tài liệu nội bộ").desired_width(290.0));
+                        ui.end_row();
+                    });
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.docx_opts.auto_number, "Tự động đánh số đề mục (1., 1.1., 1.1.1.)");
+                    ui.checkbox(&mut self.docx_opts.insert_toc, "Chèn Mục lục tự động (cập nhật được trong Word bằng Update Field)");
+                    ui.checkbox(&mut self.docx_opts.page_numbers, "Đánh số trang ở chân trang (Trang X / Y)");
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Ghi chú: Công thức luôn xuất dạng OMML Equation (sửa được trực tiếp trong Word); Callout giữ khung màu.").small().color(ui.visuals().weak_text_color()));
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(RichText::new("Xuất file .docx…").strong().color(Color32::WHITE)).fill(accent(self.dark))).clicked() {
+                            do_export = true;
+                        }
+                        if ui.button("Hủy").clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+            if cancel {
+                open = false;
+            }
+            self.docx_dlg_open = open;
+            if do_export {
+                self.docx_dlg_open = false;
+                self.run_export_docx_now();
+            }
+        }
+
+        if self.batch_open {
+            let mut open = self.batch_open;
+            let mut run_now = false;
+            let mut pick_out = false;
+            let mut open_out = false;
+            let mut close_btn = false;
+            egui::Window::new("Xuất hàng loạt nhiều tệp")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(true)
+                .default_width(500.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Nguồn:");
+                        ui.selectable_value(&mut self.batch_cfg.from_folder, false, format!("Các tab đang mở ({})", self.docs.len()));
+                        ui.selectable_value(&mut self.batch_cfg.from_folder, true, "Cả thư mục của tệp hiện tại");
+                    });
+                    if self.batch_cfg.from_folder {
+                        ui.checkbox(&mut self.batch_cfg.include_subfolders, "Bao gồm thư mục con");
+                    }
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Định dạng:");
+                        ui.checkbox(&mut self.batch_cfg.out_docx, "Word (.docx)");
+                        ui.checkbox(&mut self.batch_cfg.out_html, "HTML (.html)");
+                        ui.checkbox(&mut self.batch_cfg.out_pdf, "PDF sạch (.pdf)");
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Thư mục lưu:");
+                        ui.add(egui::Label::new(RichText::new(self.batch_cfg.out_dir.display().to_string()).font(FontId::monospace(11.5))).truncate());
+                        if ui.button("Chọn…").clicked() { pick_out = true; }
+                    });
+                    if !self.batch_report.is_empty() {
+                        ui.separator();
+                        egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                            for line in &self.batch_report {
+                                ui.label(RichText::new(line).small());
+                            }
+                        });
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let can_run = self.batch_cfg.out_docx || self.batch_cfg.out_html || self.batch_cfg.out_pdf;
+                        if ui.add_enabled(can_run, egui::Button::new(RichText::new("Bắt đầu xuất").strong().color(Color32::WHITE)).fill(accent(self.dark))).clicked() {
+                            run_now = true;
+                        }
+                        if ui.button("Mở thư mục kết quả").clicked() { open_out = true; }
+                        if ui.button("Đóng").clicked() { close_btn = true; }
+                    });
+                });
+            if close_btn { open = false; }
+            self.batch_open = open;
+            if pick_out {
+                if let Some(d) = rfd::FileDialog::new().set_title("Chọn thư mục lưu kết quả").pick_folder() {
+                    self.batch_cfg.out_dir = d;
+                }
+            }
+            if open_out {
+                let _ = std::fs::create_dir_all(&self.batch_cfg.out_dir);
+                crate::workspace::reveal_in_explorer(&self.batch_cfg.out_dir.join("."));
+            }
+            if run_now {
+                self.run_batch_export();
+            }
+        }
+    }
+
+    fn run_batch_export(&mut self) {
+        let out_dir = self.batch_cfg.out_dir.clone();
+        if let Err(e) = std::fs::create_dir_all(&out_dir) {
+            self.batch_report = vec![format!("Lỗi tạo thư mục đầu ra: {e}")];
+            return;
+        }
+        let mut jobs: Vec<(String, String, PathBuf)> = Vec::new();
+        if self.batch_cfg.from_folder {
+            let Some(root) = self.docs.get(self.active).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()).map(|x| x.to_path_buf()) else {
+                self.batch_report = vec!["Hãy mở một tệp trên đĩa trước khi chọn xuất cả thư mục.".into()];
+                return;
+            };
+            let mut files = Vec::new();
+            crate::export::collect_folder_md(&root, self.batch_cfg.include_subfolders, &mut files);
+            for p in files {
+                if let Ok(raw) = std::fs::read(&p) {
+                    let (txt, _) = crate::decode_bytes(&raw);
+                    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "tai-lieu".into());
+                    let dir = p.parent().map(|x| x.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+                    jobs.push((stem, txt, dir));
+                }
+            }
+        } else {
+            for (i, d) in self.docs.iter().enumerate() {
+                let stem = d.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| format!("tai-lieu-{}", i + 1));
+                let dir = d.path.as_ref().and_then(|p| p.parent()).map(|x| x.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+                jobs.push((stem, d.text.clone(), dir));
+            }
+        }
+        let mut ok = 0usize;
+        let mut err = 0usize;
+        let mut report = Vec::new();
+        for (stem, text, dir) in jobs {
+            if self.batch_cfg.out_docx {
+                let ast = crate::parse_markdown(&text);
+                match docx::build_with_opts(&ast, &dir, &stem, VERSION, &self.docx_opts)
+                    .and_then(|bytes| std::fs::write(out_dir.join(format!("{stem}.docx")), bytes).ok())
+                {
+                    Some(()) => { ok += 1; report.push(format!("✓ {stem}.docx")); }
+                    None => { err += 1; report.push(format!("× {stem}.docx (lỗi ghi)")); }
+                }
+            }
+            if self.batch_cfg.out_html {
+                let html = html_from_markdown_rich(&text, &stem, false, &dir, "light", true);
+                match std::fs::write(out_dir.join(format!("{stem}.html")), html) {
+                    Ok(()) => { ok += 1; report.push(format!("✓ {stem}.html")); }
+                    Err(e) => { err += 1; report.push(format!("× {stem}.html ({e})")); }
+                }
+            }
+            if self.batch_cfg.out_pdf {
+                let html = html_from_markdown_rich(&text, &stem, false, &dir, "light", false);
+                match crate::export::export_clean_pdf(&html, &out_dir.join(format!("{stem}.pdf"))) {
+                    Ok(()) => { ok += 1; report.push(format!("✓ {stem}.pdf")); }
+                    Err(e) => { err += 1; report.push(format!("× {stem}.pdf ({e})")); }
+                }
+            }
+        }
+        report.insert(0, format!("Hoàn tất: {ok} tệp thành công, {err} lỗi."));
+        self.status = format!("Xuất hàng loạt: {ok} thành công, {err} lỗi.");
+        self.batch_report = report;
+    }
 }
 
 /// Bo dau tieng Viet phuc vu tim kiem nhanh khong dau trong Bang lenh nhanh.
@@ -2178,8 +2456,21 @@ pub fn fold_vi(s: &str) -> String {
 }
 
 
-/// Markdown -> HTML day du (cong thuc = MathML, in duoc).
+/// Markdown -> HTML day du (cong thuc = MathML, in duoc, tuong thich v0.5-v0.9).
 pub fn html_from_markdown(text: &str, title: &str, auto_print: bool, doc_dir: &Path) -> String {
+    html_from_markdown_rich(text, title, auto_print, doc_dir, "light", !auto_print)
+}
+
+/// Markdown -> HTML doc lap nang cao v1.0.0:
+/// Muc luc noi ben trai, 3 theme (Sang/Giay am/Toi), nut chuyen MathType/LaTeX, nut Sao chep ma.
+pub fn html_from_markdown_rich(
+    text: &str,
+    title: &str,
+    auto_print: bool,
+    doc_dir: &Path,
+    init_theme: &str,
+    interactive_chrome: bool,
+) -> String {
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_TASKLISTS);
@@ -2190,9 +2481,31 @@ pub fn html_from_markdown(text: &str, title: &str, auto_print: bool, doc_dir: &P
     let safe_text = crate::escape_currency_for_parse(text);
     let mut in_code_lang: Option<String> = None;
     let mut code_buf = String::new();
+    let mut toc_items: Vec<(u8, String, String)> = Vec::new();
+    let mut in_head_lvl: Option<u8> = None;
+    let mut head_buf = String::new();
     let mut raw_evs: Vec<Event> = Vec::new();
     for ev in Parser::new_ext(&safe_text, opts) {
         match ev {
+            Event::Start(Tag::Heading { level, .. }) => {
+                let lv = match level {
+                    HeadingLevel::H1 => 1, HeadingLevel::H2 => 2, HeadingLevel::H3 => 3,
+                    HeadingLevel::H4 => 4, HeadingLevel::H5 => 5, HeadingLevel::H6 => 6,
+                };
+                in_head_lvl = Some(lv);
+                head_buf.clear();
+                raw_evs.push(ev);
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(lv) = in_head_lvl.take() {
+                    let t = head_buf.trim().to_string();
+                    if lv <= 3 && !t.is_empty() {
+                        let id = slugify(&t);
+                        toc_items.push((lv, t, id));
+                    }
+                }
+                raw_evs.push(ev);
+            }
             Event::Start(Tag::CodeBlock(kind)) => {
                 let lang = match kind {
                     pulldown_cmark::CodeBlockKind::Fenced(l) => l.to_string(),
@@ -2205,27 +2518,57 @@ pub fn html_from_markdown(text: &str, title: &str, auto_print: bool, doc_dir: &P
                 let lang = in_code_lang.take().unwrap_or_default();
                 let hl = crate::syntax::highlight_to_html(&code_buf, &lang);
                 let cls = if lang.is_empty() { String::new() } else { format!(" class=\"language-{}\"", docx::xml_escape(&lang)) };
-                raw_evs.push(Event::Html(format!("<pre><code{cls}>{hl}</code></pre>\n").into()));
+                let lang_lbl = if lang.is_empty() { "CODE".to_string() } else { docx::xml_escape(&lang.to_uppercase()) };
+                let head = if interactive_chrome {
+                    format!("<div class=\"code-head\"><span>{lang_lbl}</span><button type=\"button\" class=\"copy-btn\" onclick=\"copyCode(this)\">Sao chép</button></div>")
+                } else {
+                    String::new()
+                };
+                raw_evs.push(Event::Html(format!("<div class=\"code-box\">{head}<pre><code{cls}>{hl}</code></pre></div>\n").into()));
                 code_buf.clear();
             }
             Event::Text(t) if in_code_lang.is_some() => {
                 code_buf.push_str(&t);
             }
-            Event::InlineMath(t) => raw_evs.push(Event::Html(math::to_mathml(&t, false).into())),
-            Event::DisplayMath(t) => raw_evs.push(Event::Html(math::to_mathml(&t, true).into())),
-            // anh cuc bo -> data URI de tep HTML / ban in PDF mang di dau cung hien anh
+            Event::InlineMath(t) => {
+                if in_head_lvl.is_some() { head_buf.push_str(&t); }
+                let mml = math::to_mathml(&t, false);
+                let raw = docx::xml_escape(&format!("${t}$"));
+                raw_evs.push(Event::Html(format!("<span class=\"mwrap\"><span class=\"mm-view\">{mml}</span><code class=\"mm-raw\">{raw}</code></span>").into()));
+            }
+            Event::DisplayMath(t) => {
+                let mml = math::to_mathml(&t, true);
+                let raw = docx::xml_escape(&format!("$$\n{t}\n$$"));
+                raw_evs.push(Event::Html(format!("<div class=\"mwrap mdisp\"><div class=\"mm-view\">{mml}</div><pre class=\"mm-raw\">{raw}</pre></div>").into()));
+            }
             Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
                 let nd = crate::media::embed_data_uri(&dest_url, doc_dir).map(pulldown_cmark::CowStr::from).unwrap_or(dest_url);
                 raw_evs.push(Event::Start(Tag::Image { link_type, dest_url: nd, title, id }));
             }
             Event::Html(h) => raw_evs.push(Event::Html(crate::media::embed_html_img_src(&h, doc_dir).into())),
             Event::InlineHtml(h) => raw_evs.push(Event::InlineHtml(crate::media::embed_html_img_src(&h, doc_dir).into())),
-            e => raw_evs.push(e),
+            e => {
+                if in_head_lvl.is_some() {
+                    if let Event::Text(ref t) | Event::Code(ref t) = e {
+                        head_buf.push_str(t);
+                    }
+                }
+                raw_evs.push(e);
+            }
         }
     }
     let mut body = String::new();
     pulldown_cmark::html::push_html(&mut body, raw_evs.into_iter());
-    // Chuyen blockquote [!NOTE]/[!TIP]/[!IMPORTANT]/[!WARNING]/[!CAUTION] thanh hop Callout dep
+    // Gan id neo cho h1..h3 de muc luc noi nhay dung vi tri
+    for (_, _, id) in &toc_items {
+        for tag in ["<h1>", "<h2>", "<h3>"] {
+            if let Some(pos) = body.find(tag) {
+                let repl = format!("<{} id=\"{}\">", &tag[1..3], docx::xml_escape(id));
+                body.replace_range(pos..pos + tag.len(), &repl);
+                break;
+            }
+        }
+    }
     for (marker, kind) in [
         ("[!NOTE]", crate::workspace::CalloutKind::Note),
         ("[!TIP]", crate::workspace::CalloutKind::Tip),
@@ -2244,34 +2587,78 @@ pub fn html_from_markdown(text: &str, title: &str, auto_print: bool, doc_dir: &P
             body = body.replace(&needle, &rep);
         }
     }
-    // bang cuon ngang trong khung rieng khi qua rong (xem tren man hinh)
     let body = body.replace("<table", "<div class=\"tw\"><table").replace("</table>", "</table></div>");
-    let script = if auto_print { "<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},500)})</script>" } else { "" };
-    let css = "body{font-family:'Segoe UI',Arial,sans-serif;max-width:900px;margin:0 auto;padding:24px;line-height:1.65;color:#1f2328}\
-h1,h2{border-bottom:1px solid #d8dee4;padding-bottom:.3em}\
-.tw{overflow-x:auto;margin:0 0 1em}\
-table{border-collapse:collapse;min-width:50%}\
-th,td{border:1px solid #c5ccd6;padding:5px 12px;vertical-align:top}\
-th{background:#e9f0fb;font-weight:600}\
-tbody tr:nth-child(even) td{background:#f7f9fc}\
-code{background:#f0f0f0;padding:1px 4px;border-radius:4px}\
-pre{background:#f6f8fa;border:1px solid #d8dee4;padding:12px;overflow-x:auto;border-radius:8px;line-height:1.5}\
-pre code{background:none;padding:0}\
+    let toc_html = if interactive_chrome && !toc_items.is_empty() {
+        let mut s = String::from("<aside class=\"toc\"><div class=\"toc-head\">Mục lục</div>");
+        for (lv, t, id) in &toc_items {
+            let pad = (lv.saturating_sub(1)) * 12;
+            s.push_str(&format!(
+                "<a class=\"toc-l{lv}\" style=\"padding-left:{}px\" href=\"#{}\">{}</a>",
+                8 + pad,
+                docx::xml_escape(id),
+                docx::xml_escape(t)
+            ));
+        }
+        s.push_str("</aside>");
+        s
+    } else {
+        String::new()
+    };
+    let bar_html = if interactive_chrome {
+        "<div class=\"topbar\"><span class=\"brand\">Markdown Tabs</span>\
+         <div class=\"tbtns\">\
+         <button type=\"button\" onclick=\"toggleMath(this)\" id=\"btnMath\">MathType</button>\
+         <button type=\"button\" onclick=\"cycleTheme(this)\" id=\"btnTheme\">Giao diện</button>\
+         <button type=\"button\" onclick=\"window.print()\">In / PDF</button>\
+         </div></div>".to_string()
+    } else {
+        String::new()
+    };
+    let script = if auto_print {
+        "<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},500)})</script>".to_string()
+    } else if interactive_chrome {
+        "<script>\
+         function copyCode(b){var c=b.closest('.code-box').querySelector('code').innerText;navigator.clipboard&&navigator.clipboard.writeText(c);var o=b.innerText;b.innerText='Đã chép';setTimeout(function(){b.innerText=o},1400);}\
+         function toggleMath(b){var r=document.documentElement;var l=r.getAttribute('data-math')==='latex';r.setAttribute('data-math',l?'mathtype':'latex');b.innerText=l?'MathType':'LaTeX';}\
+         function cycleTheme(){var r=document.documentElement;var t=r.getAttribute('data-theme');var n=t==='light'?'sepia':t==='sepia'?'dark':'light';r.setAttribute('data-theme',n);}\
+         </script>".to_string()
+    } else {
+        String::new()
+    };
+    let safe_theme = match init_theme { "sepia" => "sepia", "dark" => "dark", _ => "light" };
+    let css = ":root{--bg:#f3f6fa;--paper:#fff;--ink:#1f2328;--muted:#57606a;--bd:#d8dee4;--code:#f6f8fa;--acc:#2563eb;--th:#e9f0fb;--alt:#f7f9fc}\
+html[data-theme=sepia]{--bg:#e9e0cd;--paper:#faf4e6;--ink:#3b2e1e;--muted:#7a664d;--bd:#d4c5aa;--code:#f1e9d6;--acc:#b45309;--th:#ede3cc;--alt:#f4ecda}\
+html[data-theme=dark]{--bg:#0e131d;--paper:#172030;--ink:#e6edf3;--muted:#94a3b8;--bd:#263246;--code:#0d1117;--acc:#60a5fa;--th:#1e293b;--alt:#1b2537}\
+*{box-sizing:border-box}body{margin:0;font-family:'Segoe UI',Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}\
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:8px 18px;background:var(--paper);border-bottom:1px solid var(--bd)}\
+.brand{font-weight:700;color:var(--acc)}.tbtns{display:flex;gap:8px}\
+.tbtns button,.copy-btn{border:1px solid var(--bd);background:var(--code);color:var(--ink);border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}\
+.layout{display:flex;max-width:1280px;margin:0 auto;padding:18px;gap:18px;align-items:flex-start}\
+.toc{position:sticky;top:58px;width:240px;flex:0 0 240px;background:var(--paper);border:1px solid var(--bd);border-radius:10px;padding:12px;max-height:calc(100vh - 80px);overflow-y:auto}\
+.toc-head{font-weight:700;font-size:12px;text-transform:uppercase;color:var(--muted);margin-bottom:8px;letter-spacing:.04em}\
+.toc a{display:block;color:var(--ink);text-decoration:none;font-size:13px;padding:3px 6px;border-radius:5px}.toc a:hover{background:var(--code);color:var(--acc)}.toc-l1{font-weight:600}\
+main{flex:1;min-width:0;background:var(--paper);border:1px solid var(--bd);border-radius:12px;padding:28px 36px;max-width:940px;margin:0 auto}\
+h1,h2{border-bottom:1px solid var(--bd);padding-bottom:.3em}\
+.tw{overflow-x:auto;margin:0 0 1em}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--bd);padding:6px 12px;vertical-align:top}th{background:var(--th);font-weight:600}tbody tr:nth-child(even) td{background:var(--alt)}\
+code{background:var(--code);padding:1px 4px;border-radius:4px}\
+.code-box{border:1px solid var(--bd);border-radius:8px;overflow:hidden;margin:12px 0;background:var(--code)}\
+.code-head{display:flex;justify-content:space-between;align-items:center;padding:5px 10px;border-bottom:1px solid var(--bd);font-size:11px;color:var(--muted);font-weight:600}\
+pre{background:var(--code);padding:12px;overflow-x:auto;margin:0;line-height:1.5}pre code{background:none;padding:0}\
 .tok-kw{color:#cf222e;font-weight:600}.tok-str{color:#0a3069}.tok-num{color:#0550ae}.tok-cmt{color:#6e7781;font-style:italic}.tok-ty{color:#8250df}.tok-acc{color:#953800}\
-blockquote{border-left:4px solid #e8930c;margin-left:0;padding:4px 14px;color:#57606a}\
-.callout{border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;color:#1f2328}.callout-title{font-weight:700;margin:0 0 4px}\
-.callout-note{border-left-color:#2563eb;background:#eff6ff}.callout-note .callout-title{color:#1d4ed8}\
-.callout-tip{border-left-color:#059669;background:#ecfdf5}.callout-tip .callout-title{color:#047857}\
-.callout-important{border-left-color:#7c3aed;background:#f5f3ff}.callout-important .callout-title{color:#6d28d9}\
-.callout-warning{border-left-color:#d97706;background:#fffbeb}.callout-warning .callout-title{color:#b45309}\
-.callout-caution{border-left-color:#dc2626;background:#fef2f2}.callout-caution .callout-title{color:#b91c1c}\
-img{max-width:100%;height:auto}\
-math{font-size:1.15em}math[display=block]{margin:.9em 0}\
-@media print{body{max-width:none;padding:0}pre{white-space:pre-wrap}\
-*{-webkit-print-color-adjust:exact;print-color-adjust:exact}\
-tr,img,pre,blockquote,math[display=block]{break-inside:avoid}thead{display:table-header-group}h1,h2,h3{break-after:avoid}.tw{overflow:visible}}";
+html[data-theme=dark] .tok-kw{color:#ff7b72}html[data-theme=dark] .tok-str{color:#a5d6ff}html[data-theme=dark] .tok-num{color:#79c0ff}html[data-theme=dark] .tok-ty{color:#d2a8ff}\
+blockquote{border-left:4px solid #e8930c;margin-left:0;padding:4px 14px;color:var(--muted)}\
+.callout{border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;color:var(--ink)}.callout-title{font-weight:700;margin:0 0 4px}\
+.callout-note{border-left-color:#2563eb;background:rgba(37,99,235,.08)}.callout-note .callout-title{color:#2563eb}\
+.callout-tip{border-left-color:#059669;background:rgba(5,150,105,.08)}.callout-tip .callout-title{color:#059669}\
+.callout-important{border-left-color:#7c3aed;background:rgba(124,58,237,.08)}.callout-important .callout-title{color:#7c3aed}\
+.callout-warning{border-left-color:#d97706;background:rgba(217,119,6,.1)}.callout-warning .callout-title{color:#b45309}\
+.callout-caution{border-left-color:#dc2626;background:rgba(220,38,38,.09)}.callout-caution .callout-title{color:#dc2626}\
+img{max-width:100%;height:auto}math{font-size:1.15em}math[display=block]{margin:.9em 0}\
+.mm-raw{display:none;font-family:Consolas,monospace;color:#047857}html[data-math=latex] .mm-view{display:none}html[data-math=latex] .mm-raw{display:inline}html[data-math=latex] .mdisp .mm-raw{display:block}\
+@media(max-width:900px){.toc{display:none}.layout{padding:10px}main{padding:18px}}\
+@media print{.topbar,.toc,.copy-btn{display:none!important}body{background:#fff;color:#000}.layout{display:block;padding:0;margin:0;max-width:none}main{border:none;padding:0;max-width:none}pre{white-space:pre-wrap}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}tr,img,pre,blockquote,math[display=block]{break-inside:avoid}thead{display:table-header-group}h1,h2,h3{break-after:avoid}.tw{overflow:visible}}";
     format!(
-        "<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{}</title><style>{css}</style></head><body>{body}{script}</body></html>",
+        "<!DOCTYPE html><html lang='vi' data-theme='{safe_theme}' data-math='mathtype'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{}</title><style>{css}</style></head><body>{bar_html}<div class='layout'>{toc_html}<main>{body}</main></div>{script}</body></html>",
         docx::xml_escape(title)
     )
 }
@@ -2320,6 +2707,16 @@ mod html_tests {
         let h = html_from_markdown(md, "T", false, Path::new("."));
         assert!(h.contains("callout-warning"), "{h}");
         assert!(h.contains("tok-kw\">def"), "{h}");
+    }
+
+    #[test]
+    fn html_v100_has_toc_theme_and_math_toggle() {
+        let md = "# Muc mot\n\nDoan van $x^2$.\n\n## Muc con\n\n```sql\nSELECT 1;\n```\n";
+        let h = html_from_markdown_rich(md, "T", false, Path::new("."), "sepia", true);
+        assert!(h.contains("data-theme='sepia'"), "phai co theme sepia");
+        assert!(h.contains("class=\"toc\""), "phai co muc luc noi");
+        assert!(h.contains("toggleMath"), "phai co nut chuyen MathType/LaTeX");
+        assert!(h.contains("copyCode"), "phai co nut sao chep ma");
     }
 }
 

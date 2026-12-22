@@ -345,10 +345,6 @@ pub fn highlight_to_html(code: &str, info: &str) -> String {
     out
 }
 
-pub fn ensure_plain_font_note() -> egui::Color32 {
-    Color32::TRANSPARENT
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
