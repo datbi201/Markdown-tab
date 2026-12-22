@@ -26,6 +26,8 @@ Chỉ lưu mã nguồn git và các gói phát hành chính thức:
     - `src/docx.rs` — Đóng gói tệp `.docx` chuẩn OOXML.
     - `src/fixer.rs` & `src/vn_tables.rs` — Sửa lỗi trình bày, font cũ TCVN3/VNI, ký tự Symbol/MathType, kiểm tra công thức.
     - `src/media.rs` — Xử lý ảnh cục bộ, `data:`, `http(s)` và thẻ HTML `<img>`.
+    - `src/syntax.rs` — Tô màu cú pháp nội bộ (Python, Shell/PowerShell, SQL, JSON, YAML, Rust, HTML/CSS/JS, LaTeX) cho cả egui và HTML.
+    - `src/workspace.rs` — Callout (`NOTE`/`TIP`/`IMPORTANT`/`WARNING`/`CAUTION`), dán ảnh PNG `assets/`, dán bảng Excel TSV, tick task, soạn thảo thông minh, chỉnh bảng Markdown, cây thư mục đa cấp, tìm xuyên thư mục và mở Explorer.
     - `src/icons.rs` & `src/icons_data.rs` — Biểu tượng vector nội tuyến.
     - `assets/` — Font mã nguồn mở nhúng sẵn (`Inter`, `DejaVuSans`, `JetBrainsMono`) và icon ứng dụng.
   - `docs/` — Bộ tài liệu thiết kế, demo HTML tương tác, ghi chú phát hành, cấu trúc dự án, nhật ký phát triển.

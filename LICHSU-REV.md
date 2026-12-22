@@ -2,6 +2,7 @@
 
 | Bản | Nội dung chính | Vị trí lưu |
 |---|---|---|
+| v0.9.0 | Tách `syntax.rs` & `workspace.rs`; dán ảnh `Ctrl+V` vào `assets/`, dán bảng Excel/Word → Markdown; bảng ký hiệu `Ω` (Hy Lạp, Toán tử, Đơn vị kỹ thuật); menu chỉnh bảng; soạn thảo thông minh (tô dòng, tiếp nối danh sách, `Tab`/`Shift+Tab`, xem thử công thức nổi); Callout 5 loại đồng bộ Xem trước/HTML/DOCX; tô màu cú pháp 8 nhóm ngôn ngữ; tick ô công việc & Lightbox ảnh; cây thư mục đa cấp + tìm xuyên thư mục; kéo thả, ghim tab, đổi tên tệp | Kho này |
 | v0.8.0 | Lưu lịch sử tab (30 tệp), khôi phục phiên ghép file Explorer, lưu riêng `view type` + chế độ công thức cho từng tệp; công thức serif `Cambria Math` + nút chuyển `MathType ⇄ LaTeX`; GUI 2 tầng mới (nhãn Xuất, Sepia, chọn Font & Độ rộng trang, Undo/Redo 100 bước); Mục lục tự sáng + thu/mở nhánh; Bảng lệnh nhanh mới (`@`, `:`, không dấu); sửa lỗi `Ctrl+Shift+P`/`Ctrl+P`, `$` tiền tệ HTML/PDF, ngắt dòng khối mã; chuyển build sang `D:\dev\Markdown Tabs\` | Kho này |
 | v0.7.10 | Bỏ thanh cuộn ngang bảng và lỗi lưu vết cột của `Grid`; tổng độ rộng các cột luôn khớp 100% bề rộng khung xem và tự co giãn (auto-resize) khi thay đổi kích thước cửa sổ | Kho này |
 | v0.7.9 | Bỏ giới hạn cố định khổ giấy `840 px` để text flow chạy tự do theo cửa sổ hiển thị; phân bổ độ rộng cột bảng theo nội dung thực tế | Kho này |

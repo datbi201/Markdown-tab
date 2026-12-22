@@ -49,3 +49,25 @@ Ghi lại theo thứ tự thời gian các mốc phân tích, quyết định k�
    - `D:\dev\Markdown Tabs\test-out\Test-Xuat-file_v0.8.0.html` (`116,939` bytes): mở bằng **Microsoft Edge headless** (`D:\dev\Markdown Tabs\screenshots\html-export-v0.8.0.png`) → `22` `<math>`, `3` `<table>`, `8` ảnh `data:image/`.
 5. **Smoke test exe trên Windows:** chạy thử `MarkdownTabs.exe`; do trên máy đang mở sẵn bản cũ đã cài đặt (`PID 43092`), cơ chế single-instance IPC chuyển tiếp tệp đúng thiết kế và thoát sạch (`stderr`/`stdout` rỗng).
 6. **Cập nhật bộ tài liệu:** `CLAUDE.md`, `BAN-GIAO.md`, `LICHSU-REV.md`, `docs/CAU-TRUC-DU-AN.md`, `docs/GHI-CHU-v0.8.0.md`, `docs/NHAT-KY-PHAT-TRIEN.md`.
+
+---
+
+## 2026-12-22 — Triển khai, kiểm thử & phát hành v0.9.0
+
+### Các bước đã thực hiện
+1. **Sao lưu v0.8.0:** chép `01_REPO_GITHUB\src-rust` (`23/23` tệp, trừ `target`) sang `03_ONEDRIVE_BACKUP\legacy_versions\MarkdownTabs_Rust_v0.8.0_src`.
+2. **Tách & thêm module mới:**
+   - `src-rust/src/syntax.rs`: tô màu cú pháp nội bộ cho 8 nhóm ngôn ngữ (Python, Shell/PowerShell, SQL, JSON, YAML/TOML, Rust, HTML/CSS/JS/TS, LaTeX), thích ứng 3 theme Sáng/Sepia/Tối và xuất HTML.
+   - `src-rust/src/workspace.rs`: Callout 5 loại, dán ảnh PNG `assets/` (`arboard` feature `image-data`), chuyển bảng Excel/Word TSV sang Markdown, tick task trong nguồn, soạn thảo thông minh (tiếp nối danh sách khi `Enter`, `Tab`/`Shift+Tab` thụt/giảm thụt lề, xem thử công thức nổi), chỉnh sửa bảng Markdown, cây thư mục đa cấp, tìm xuyên thư mục không dấu, mở File Explorer.
+3. **Tích hợp vào `main.rs`, `features.rs`, `docx.rs`:**
+   - Callout đồng bộ trên Xem trước, HTML và DOCX (bảng 1 ô nền màu + thanh viền trái).
+   - Bảng ký hiệu `Ω` (3 tab: Hy Lạp, Toán tử, Đơn vị kỹ thuật ăn mòn).
+   - Menu bảng trực quan, Lightbox ảnh, tick ô công việc, tô sáng dòng hiện tại, kéo thả & ghim tab (lưu phiên), hộp thoại đổi tên tệp.
+4. **Sửa lỗi trong quá trình build & test:**
+   - Đổi `align_table_lines` sang `pub fn` và tách biến `cancel` trong hộp thoại đổi tên tệp (`E0499`).
+   - Kiểm thử `detects_callout_and_table_ops` phát hiện `pulldown-cmark` có thể tách `[!WARNING]` thành nhiều `Span` → sửa `split_callout_blocks` ghép phần văn bản đầu trước khi khớp `[!KIND]`.
+5. **Bằng chứng kiểm thử thực tế:**
+   - `cargo test --release`: **50/50 bài đạt (0 lỗi, 0.56s)** (`D:\dev\Markdown Tabs\logs\test-v0.9.0-final.log`).
+   - `MarkdownTabs.exe`: `13,967,360` bytes tại `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`.
+   - **Word COM thật:** `Test-Xuat-file_v0.9.0.docx` (`5` trang, `3` bảng, `9` `InlineShapes`, `22` `OMaths`); `Test-v0.9.0-Callout-Syntax.docx` (`1` trang, `5` bảng Callout, `1` `OMaths`).
+   - **Edge thật:** `Test-v0.9.0-Callout-Syntax.html` (`D:\dev\Markdown Tabs\screenshots\callout-syntax-v0.9.0.png`) xác nhận đủ 5 Callout, tô màu cú pháp Python & SQL, bảo vệ `$` tiền tệ (`currency_ok=True`) và MathML trong Callout.

@@ -322,6 +322,23 @@ fn blocks_xml(blocks: &[Block], ctx: &mut Ctx, out: &mut String, level: usize, i
                 }
             }
             Block::Quote(inner) => {
+                if let Some((kind, body)) = crate::workspace::split_callout_blocks(inner) {
+                    let (bar, fill) = kind.docx_colors();
+                    let title_p = format!(
+                        "<w:p><w:pPr><w:spacing w:after=\"60\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"{bar}\"/></w:rPr><w:t xml:space=\"preserve\">{} {}</w:t></w:r></w:p>",
+                        xml_escape(kind.icon()),
+                        xml_escape(kind.label())
+                    );
+                    let mut inner_xml = String::new();
+                    blocks_xml(&body, ctx, &mut inner_xml, level, true);
+                    if inner_xml.is_empty() {
+                        inner_xml.push_str("<w:p/>");
+                    }
+                    out.push_str(&format!(
+                        "<w:tbl><w:tblPr><w:tblW w:w=\"9638\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"none\"/><w:left w:val=\"single\" w:sz=\"24\" w:space=\"0\" w:color=\"{bar}\"/><w:bottom w:val=\"none\"/><w:right w:val=\"none\"/><w:insideH w:val=\"none\"/><w:insideV w:val=\"none\"/></w:tblBorders><w:tblCellMar><w:top w:w=\"100\" w:type=\"dxa\"/><w:left w:w=\"180\" w:type=\"dxa\"/><w:bottom w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"160\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w=\"9638\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"9638\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/></w:tcPr>{title_p}{inner_xml}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:after=\"60\"/></w:pPr></w:p>"
+                    ));
+                    continue;
+                }
                 for blk in inner {
                     if let Block::Paragraph(spans) = blk {
                         // THU TU: pBdr, spacing, ind

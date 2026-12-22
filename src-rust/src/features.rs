@@ -327,7 +327,7 @@ struct Stats {
     images: usize,
 }
 
-fn align_table_lines(lines: &[String]) -> Vec<String> {
+pub fn align_table_lines(lines: &[String]) -> Vec<String> {
     let split = |l: &str| -> Vec<String> {
         let t = l.trim();
         let t = t.strip_prefix('|').unwrap_or(t);
@@ -433,10 +433,10 @@ const MATH_TEMPLATES: &[(&str, &str)] = &[
     ("Nhiều dòng (aligned)", "\n$$\\begin{aligned} ⟦a⟧ &= b + c \\\\ &= d \\end{aligned}$$\n"),
 ];
 
-#[allow(dead_code)]
 const SYMBOLS: &[(&str, &[&str])] = &[
     ("Hy Lạp", &["α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "λ", "μ", "π", "ρ", "σ", "τ", "φ", "ω", "Γ", "Δ", "Θ", "Λ", "Σ", "Φ", "Ψ", "Ω"]),
     ("Toán tử", &["±", "×", "÷", "≤", "≥", "≠", "≈", "≡", "∞", "∑", "∏", "∫", "√", "∂", "∇", "∈", "∉", "⊂", "∪", "∩", "→", "⇒", "⇔", "°", "²", "³", "½", "¼", "‰", "µ", "Ω", "…"]),
+    ("Đơn vị kỹ thuật", &["°C", "°F", "mm/yr", "mpy", "mV", "V_CSE", "MPa", "bar", "kPa", "µm", "Ω·cm", "‰", "N/mm²", "Ø", "kg/m³", "m³/h", "≤0.8", "±5%"]),
 ];
 
 impl App {
@@ -957,8 +957,13 @@ impl App {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         let mut to_close: Option<usize> = None;
                                         let mut to_select: Option<usize> = None;
-                                        for i in 0..self.docs.len() {
+                                        let mut swap_tabs: Option<(usize, usize)> = None;
+                                        let mut order: Vec<usize> = (0..self.docs.len()).collect();
+                                        order.sort_by_key(|&i| if self.docs[i].pinned { 0u8 } else { 1u8 });
+                                        let mut drag_from: Option<usize> = ui.ctx().data(|d| d.get_temp(egui::Id::new("tab-drag-src")));
+                                        for (pos_idx, &i) in order.iter().enumerate() {
                                             let doc = &self.docs[i];
+                                            let pinned = doc.pinned;
                                             let base = doc
                                                 .path
                                                 .as_ref()
@@ -967,15 +972,16 @@ impl App {
                                             let dirty = doc.dirty();
                                             let selected = i == self.active;
                                             let full_name = doc.path.as_ref().map(|p| p.display().to_string());
-                                            let base = if base.chars().count() > 22 {
-                                                format!("{}…", base.chars().take(21).collect::<String>())
+                                            let max_ch = if pinned { 14 } else { 22 };
+                                            let base = if base.chars().count() > max_ch {
+                                                format!("{}…", base.chars().take(max_ch - 1).collect::<String>())
                                             } else {
                                                 base
                                             };
                                             let frame = egui::Frame::default()
                                                 .fill(if selected { chrome_fill(dark) } else { Color32::TRANSPARENT })
                                                 .stroke(if selected {
-                                                    egui::Stroke::new(1.0, border_color(dark))
+                                                    egui::Stroke::new(1.0_f32, border_color(dark))
                                                 } else {
                                                     egui::Stroke::NONE
                                                 })
@@ -984,9 +990,13 @@ impl App {
                                             let tab_out = frame.show(ui, |ui| {
                                                 ui.horizontal(|ui| {
                                                     ui.spacing_mut().item_spacing.x = 5.0;
-                                                    let (ir, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                                                    let ic_col = if selected { ac } else { ui.visuals().weak_text_color() };
-                                                    icons::paint(ui.painter(), ir, "file", ic_col);
+                                                    if pinned {
+                                                        ui.label(RichText::new("📌").size(11.0).color(ac));
+                                                    } else {
+                                                        let (ir, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                                                        let ic_col = if selected { ac } else { ui.visuals().weak_text_color() };
+                                                        icons::paint(ui.painter(), ir, "file", ic_col);
+                                                    }
                                                     if dirty {
                                                         let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
                                                         ui.painter().circle_filled(dot.center(), 3.2, AMBER);
@@ -1003,31 +1013,71 @@ impl App {
                                                     if lab.clicked() {
                                                         to_select = Some(i);
                                                     }
-                                                    if ui
-                                                        .add(egui::Button::new(RichText::new("×").size(13.5)).frame(false).min_size(egui::vec2(18.0, 18.0)))
-                                                        .on_hover_text("Đóng tab (Ctrl+W)")
-                                                        .clicked()
-                                                    {
-                                                        to_close = Some(i);
+                                                    if !pinned {
+                                                        if ui
+                                                            .add(egui::Button::new(RichText::new("×").size(13.5)).frame(false).min_size(egui::vec2(18.0, 18.0)))
+                                                            .on_hover_text("Đóng tab (Ctrl+W)")
+                                                            .clicked()
+                                                        {
+                                                            to_close = Some(i);
+                                                        }
                                                     }
                                                 });
                                             });
                                             let tab_rect = tab_out.response.rect;
+                                            let x_pad = if pinned { 0.0 } else { 24.0 };
                                             let body_rect = egui::Rect::from_min_max(
                                                 tab_rect.min,
-                                                egui::pos2((tab_rect.max.x - 24.0).max(tab_rect.min.x + 12.0), tab_rect.max.y),
+                                                egui::pos2((tab_rect.max.x - x_pad).max(tab_rect.min.x + 12.0), tab_rect.max.y),
                                             );
-                                            let tab_sense = ui.interact(body_rect, ui.make_persistent_id(("tab-hit", i)), egui::Sense::click());
+                                            let tab_sense = ui.interact(body_rect, ui.make_persistent_id(("tab-hit", i)), egui::Sense::click_and_drag());
+                                            if tab_sense.drag_started() {
+                                                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("tab-drag-src"), i));
+                                                drag_from = Some(i);
+                                            }
+                                            if let Some(src) = drag_from {
+                                                if src != i && ui.rect_contains_pointer(tab_rect) && !ui.input(|inp| inp.pointer.any_down()) {
+                                                    swap_tabs = Some((src, i));
+                                                } else if src != i && ui.rect_contains_pointer(tab_rect) {
+                                                    ui.painter().line_segment(
+                                                        [tab_rect.left_top(), tab_rect.left_bottom()],
+                                                        egui::Stroke::new(2.5_f32, ac),
+                                                    );
+                                                }
+                                            }
                                             if tab_sense.clicked() {
                                                 to_select = Some(i);
                                             }
-                                            if tab_sense.middle_clicked() {
+                                            if !pinned && tab_sense.middle_clicked() {
                                                 to_close = Some(i);
                                             }
                                             let mut close_others = false;
+                                            let mut close_right = false;
+                                            let mut toggle_pin = false;
+                                            let mut req_rename = false;
+                                            let mut reveal_file = false;
                                             let mut copy_path: Option<String> = None;
                                             tab_sense.context_menu(|ui| {
-                                                if ui.button("Đóng tab này").clicked() {
+                                                if ui.button(if pinned { "Bỏ ghim tab" } else { "Ghim tab lên đầu" }).clicked() {
+                                                    toggle_pin = true;
+                                                    ui.close_menu();
+                                                }
+                                                if full_name.is_some() {
+                                                    if ui.button("Đổi tên tệp…").clicked() {
+                                                        req_rename = true;
+                                                        ui.close_menu();
+                                                    }
+                                                    if ui.button("Mở thư mục chứa tệp").clicked() {
+                                                        reveal_file = true;
+                                                        ui.close_menu();
+                                                    }
+                                                    if ui.button("Sao chép đường dẫn").clicked() {
+                                                        copy_path = full_name.clone();
+                                                        ui.close_menu();
+                                                    }
+                                                }
+                                                ui.separator();
+                                                if !pinned && ui.button("Đóng tab này").clicked() {
                                                     to_close = Some(i);
                                                     ui.close_menu();
                                                 }
@@ -1035,35 +1085,73 @@ impl App {
                                                     close_others = true;
                                                     ui.close_menu();
                                                 }
-                                                if let Some(fp) = &full_name {
-                                                    if ui.button("Sao chép đường dẫn").clicked() {
-                                                        copy_path = Some(fp.clone());
-                                                        ui.close_menu();
-                                                    }
+                                                if ui.button("Đóng các tab bên phải").clicked() {
+                                                    close_right = true;
+                                                    ui.close_menu();
                                                 }
                                             });
+                                            if toggle_pin {
+                                                self.docs[i].pinned = !self.docs[i].pinned;
+                                                if let Some(p) = &self.docs[i].path {
+                                                    let k = crate::norm_path_key(p);
+                                                    if self.docs[i].pinned { self.pinned_keys.insert(k); } else { self.pinned_keys.remove(&k); }
+                                                }
+                                                self.persist_session();
+                                            }
+                                            if req_rename {
+                                                if let Some(p) = &self.docs[i].path {
+                                                    let cur = p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                                                    self.rename_req = Some((i, cur));
+                                                }
+                                            }
+                                            if reveal_file {
+                                                if let Some(p) = &self.docs[i].path {
+                                                    crate::workspace::reveal_in_explorer(p);
+                                                }
+                                            }
                                             if let Some(fp) = copy_path {
                                                 ctx.copy_text(fp);
                                                 self.status = "Đã sao chép đường dẫn tệp.".into();
                                             }
                                             if close_others {
                                                 let keep_id = self.docs[i].id;
-                                                let dirty_kept = self.docs.iter().filter(|d| d.id != keep_id && d.dirty()).count();
-                                                self.docs.retain(|d| d.id == keep_id || d.dirty());
+                                                let dirty_kept = self.docs.iter().filter(|d| d.id != keep_id && (d.dirty() || d.pinned)).count();
+                                                self.docs.retain(|d| d.id == keep_id || d.dirty() || d.pinned);
                                                 let new_idx = self.docs.iter().position(|d| d.id == keep_id).unwrap_or(0);
                                                 self.switch_to_tab(new_idx);
                                                 self.persist_session();
                                                 if dirty_kept > 0 {
-                                                    self.status = format!("Đã đóng các tab khác (giữ lại {dirty_kept} tab chưa lưu).");
+                                                    self.status = format!("Đã đóng các tab khác (giữ lại {dirty_kept} tab ghim/chưa lưu).");
                                                 }
+                                                break;
+                                            }
+                                            if close_right {
+                                                let right_ids: std::collections::HashSet<u64> = order.iter().skip(pos_idx + 1).map(|&ri| self.docs[ri].id).collect();
+                                                let keep_id = self.docs[self.active].id;
+                                                self.docs.retain(|d| !right_ids.contains(&d.id) || d.dirty() || d.pinned);
+                                                let new_idx = self.docs.iter().position(|d| d.id == keep_id).unwrap_or(0);
+                                                self.switch_to_tab(new_idx);
+                                                self.persist_session();
                                                 break;
                                             }
                                             if selected {
                                                 ui.painter().line_segment(
                                                     [tab_rect.left_top() + egui::vec2(6.0, 1.0), tab_rect.right_top() + egui::vec2(-6.0, 1.0)],
-                                                    egui::Stroke::new(2.5, ac),
+                                                    egui::Stroke::new(2.5_f32, ac),
                                                 );
                                             }
+                                        }
+                                        if let Some((a, b)) = swap_tabs {
+                                            if a < self.docs.len() && b < self.docs.len() {
+                                                let active_id = self.docs[self.active].id;
+                                                let item = self.docs.remove(a);
+                                                self.docs.insert(b, item);
+                                                self.active = self.docs.iter().position(|d| d.id == active_id).unwrap_or(0);
+                                                self.persist_session();
+                                            }
+                                            ui.ctx().data_mut(|d| d.remove::<usize>(egui::Id::new("tab-drag-src")));
+                                        } else if !ui.input(|inp| inp.pointer.any_down()) {
+                                            ui.ctx().data_mut(|d| d.remove::<usize>(egui::Id::new("tab-drag-src")));
                                         }
                                         if ibtn_w(ui, "plus", "Tab mới (Ctrl+N)", 0.0, true, false, 26.0).clicked() {
                                             self.new_doc();
@@ -1138,6 +1226,10 @@ impl App {
                                 if ui.selectable_label(self.page_width == "full", "Rộng").clicked() { picked_width = Some("full"); }
                             });
                             ui.separator();
+                            if ui.button(if self.smart_edit { "✓ Soạn thảo thông minh: BẬT" } else { "Soạn thảo thông minh: Tắt" }).clicked() {
+                                self.smart_edit = !self.smart_edit;
+                                self.persist_session();
+                            }
                             if ui.button(if self.ribbon_open { "Ẩn thanh công cụ" } else { "Hiện thanh công cụ" }).clicked() {
                                 self.ribbon_open = !self.ribbon_open;
                                 self.persist_session();
@@ -1324,7 +1416,18 @@ impl App {
                         if ui.button("Tiêu đề 3 (###)").clicked() { kind = Some(FmtKind::H3); }
                     });
                     if ibtn(ui, "list", "Danh sách chấm", 0.0, true, false).clicked() { kind = Some(FmtKind::Bullet); }
-                    if ibtn(ui, "quote", "Trích dẫn", 0.0, true, false).clicked() { kind = Some(FmtKind::Quote); }
+                    let mut ins_callout: Option<&'static str> = None;
+                    icon_menu(ui, "quote", "Trích dẫn & Khối Callout (NOTE/TIP/WARNING…)", 0.0, |ui| {
+                        if ui.button("Trích dẫn thường (>)").clicked() { kind = Some(FmtKind::Quote); }
+                        ui.separator();
+                        ui.label(RichText::new("Khối cảnh báo / Callout").small().color(ui.visuals().weak_text_color()));
+                        if ui.button("ℹ Ghi chú (NOTE)").clicked() { ins_callout = Some("\n> [!NOTE]\n> ⟦Nội dung ghi chú⟧\n"); }
+                        if ui.button("✓ Mẹo (TIP)").clicked() { ins_callout = Some("\n> [!TIP]\n> ⟦Nội dung mẹo hữu ích⟧\n"); }
+                        if ui.button("◆ Quan trọng (IMPORTANT)").clicked() { ins_callout = Some("\n> [!IMPORTANT]\n> ⟦Thông tin quan trọng⟧\n"); }
+                        if ui.button("▲ Cảnh báo (WARNING)").clicked() { ins_callout = Some("\n> [!WARNING]\n> ⟦Nội dung cảnh báo⟧\n"); }
+                        if ui.button("⚠ Thận trọng (CAUTION)").clicked() { ins_callout = Some("\n> [!CAUTION]\n> ⟦Cảnh báo rủi ro cao⟧\n"); }
+                    });
+                    if let Some(c) = ins_callout { self.insert_snippet(c); }
 
                     vsep(ui);
 
@@ -1334,13 +1437,25 @@ impl App {
                     let mut snippet: Option<String> = None;
                     let mut ins_act: u8 = 0;
                     let mut toggle_math = false;
+                    let mut tbl_op: Option<crate::workspace::TableOp> = None;
+                    let mut align_tbl_req = false;
                     egui::Frame::default()
                         .fill(m_bg)
                         .rounding(egui::Rounding::same(7.0))
                         .inner_margin(egui::Margin::symmetric(4.0, 1.0))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
-                            if ibtn(ui, "table", "Chèn bảng", 0.0, true, false).clicked() { kind = Some(FmtKind::Table); }
+                            icon_menu(ui, "table", "Chèn / Chỉnh sửa bảng", 0.0, |ui| {
+                                ui.set_min_width(195.0);
+                                if ui.button("Chèn bảng mẫu").clicked() { kind = Some(FmtKind::Table); }
+                                ui.separator();
+                                if ui.button("+ Thêm hàng phía dưới").clicked() { tbl_op = Some(crate::workspace::TableOp::AddRowBelow); }
+                                if ui.button("− Xóa hàng hiện tại").clicked() { tbl_op = Some(crate::workspace::TableOp::DeleteRow); }
+                                if ui.button("+ Thêm cột bên phải").clicked() { tbl_op = Some(crate::workspace::TableOp::AddColRight); }
+                                if ui.button("− Xóa cột cuối").clicked() { tbl_op = Some(crate::workspace::TableOp::DeleteCol); }
+                                ui.separator();
+                                if ui.button("Căn chỉnh đẹp dấu |").clicked() { align_tbl_req = true; }
+                            });
                             if ibtn_w(ui, "text:$x$", "Công thức trong dòng $…$", 0.0, true, false, 34.0).clicked() {
                                 self.wrap_selection("$", "$", "x^2");
                             }
@@ -1360,12 +1475,34 @@ impl App {
                                 if ui.button("Chèn mục lục tự động").clicked() { ins_act = 2; }
                                 if ui.button("Chèn ngày hôm nay").clicked() { ins_act = 3; }
                             });
+                            icon_menu_keep(ui, "text:Ω", "Bảng ký hiệu Hy Lạp, Toán tử & Đơn vị kỹ thuật", 0.0, |ui| {
+                                ui.set_min_width(276.0);
+                                ui.horizontal(|ui| {
+                                    for (ti, (tname, _)) in SYMBOLS.iter().enumerate() {
+                                        if ui.selectable_label(self.sym_tab as usize == ti, *tname).clicked() {
+                                            self.sym_tab = ti as u8;
+                                        }
+                                    }
+                                });
+                                ui.separator();
+                                let (_, list) = SYMBOLS[self.sym_tab.min((SYMBOLS.len() - 1) as u8) as usize];
+                                egui::Grid::new("sym-picker-grid").spacing([4.0, 4.0]).show(ui, |ui| {
+                                    for (si, sym) in list.iter().enumerate() {
+                                        if ui.add(egui::Button::new(*sym).min_size(egui::vec2(40.0, 26.0))).clicked() {
+                                            snippet = Some((*sym).to_string());
+                                        }
+                                        if (si + 1) % 6 == 0 {
+                                            ui.end_row();
+                                        }
+                                    }
+                                });
+                            });
                             let mlbl = if self.math_mode_latex { "LaTeX" } else { "MathType" };
                             let mcol = if self.math_mode_latex { AMBER } else { m_fg };
                             let mb = ui.add(
                                 egui::Button::new(RichText::new(mlbl).size(11.5).strong().color(mcol))
                                     .fill(content_fill(dark))
-                                    .stroke(egui::Stroke::new(1.0, if self.math_mode_latex { AMBER } else { border_color(dark) }))
+                                    .stroke(egui::Stroke::new(1.0_f32, if self.math_mode_latex { AMBER } else { border_color(dark) }))
                                     .rounding(egui::Rounding::same(6.0))
                                     .min_size(egui::vec2(64.0, 22.0)),
                             );
@@ -1373,6 +1510,27 @@ impl App {
                                 toggle_math = true;
                             }
                         });
+                    if let Some(op) = tbl_op {
+                        self.ensure_editable();
+                        if let Some(doc) = self.docs.get_mut(self.active) {
+                            if let Some((nt, off)) = crate::workspace::edit_markdown_table(&doc.text, doc.cursor_char, op) {
+                                doc.push_undo();
+                                doc.text = nt;
+                                doc.cursor_char = off;
+                                doc.sel_start = off;
+                                doc.sel_end = off;
+                                doc.push_undo();
+                                let id = doc.id;
+                                self.find_goto = Some((id, off, off));
+                                self.status = "Đã cập nhật bảng Markdown.".into();
+                            } else {
+                                self.status = "Hãy đặt con trỏ vào một dòng của bảng rồi thử lại.".into();
+                            }
+                        }
+                    }
+                    if align_tbl_req {
+                        self.format_table();
+                    }
                     if toggle_math {
                         self.set_math_mode_latex(!self.math_mode_latex);
                     }
@@ -2030,20 +2188,62 @@ pub fn html_from_markdown(text: &str, title: &str, auto_print: bool, doc_dir: &P
     opts.insert(Options::ENABLE_MATH);
     // Sua loi B2: thoat dau $ tien te truoc khi parse HTML / PDF giong khung Xem truoc
     let safe_text = crate::escape_currency_for_parse(text);
-    let parser = Parser::new_ext(&safe_text, opts).map(|ev| match ev {
-        Event::InlineMath(t) => Event::Html(math::to_mathml(&t, false).into()),
-        Event::DisplayMath(t) => Event::Html(math::to_mathml(&t, true).into()),
-        // anh cuc bo -> data URI de tep HTML / ban in PDF mang di dau cung hien anh
-        Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
-            let nd = crate::media::embed_data_uri(&dest_url, doc_dir).map(pulldown_cmark::CowStr::from).unwrap_or(dest_url);
-            Event::Start(Tag::Image { link_type, dest_url: nd, title, id })
+    let mut in_code_lang: Option<String> = None;
+    let mut code_buf = String::new();
+    let mut raw_evs: Vec<Event> = Vec::new();
+    for ev in Parser::new_ext(&safe_text, opts) {
+        match ev {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                let lang = match kind {
+                    pulldown_cmark::CodeBlockKind::Fenced(l) => l.to_string(),
+                    _ => String::new(),
+                };
+                in_code_lang = Some(lang);
+                code_buf.clear();
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                let lang = in_code_lang.take().unwrap_or_default();
+                let hl = crate::syntax::highlight_to_html(&code_buf, &lang);
+                let cls = if lang.is_empty() { String::new() } else { format!(" class=\"language-{}\"", docx::xml_escape(&lang)) };
+                raw_evs.push(Event::Html(format!("<pre><code{cls}>{hl}</code></pre>\n").into()));
+                code_buf.clear();
+            }
+            Event::Text(t) if in_code_lang.is_some() => {
+                code_buf.push_str(&t);
+            }
+            Event::InlineMath(t) => raw_evs.push(Event::Html(math::to_mathml(&t, false).into())),
+            Event::DisplayMath(t) => raw_evs.push(Event::Html(math::to_mathml(&t, true).into())),
+            // anh cuc bo -> data URI de tep HTML / ban in PDF mang di dau cung hien anh
+            Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
+                let nd = crate::media::embed_data_uri(&dest_url, doc_dir).map(pulldown_cmark::CowStr::from).unwrap_or(dest_url);
+                raw_evs.push(Event::Start(Tag::Image { link_type, dest_url: nd, title, id }));
+            }
+            Event::Html(h) => raw_evs.push(Event::Html(crate::media::embed_html_img_src(&h, doc_dir).into())),
+            Event::InlineHtml(h) => raw_evs.push(Event::InlineHtml(crate::media::embed_html_img_src(&h, doc_dir).into())),
+            e => raw_evs.push(e),
         }
-        Event::Html(h) => Event::Html(crate::media::embed_html_img_src(&h, doc_dir).into()),
-        Event::InlineHtml(h) => Event::InlineHtml(crate::media::embed_html_img_src(&h, doc_dir).into()),
-        e => e,
-    });
+    }
     let mut body = String::new();
-    pulldown_cmark::html::push_html(&mut body, parser);
+    pulldown_cmark::html::push_html(&mut body, raw_evs.into_iter());
+    // Chuyen blockquote [!NOTE]/[!TIP]/[!IMPORTANT]/[!WARNING]/[!CAUTION] thanh hop Callout dep
+    for (marker, kind) in [
+        ("[!NOTE]", crate::workspace::CalloutKind::Note),
+        ("[!TIP]", crate::workspace::CalloutKind::Tip),
+        ("[!IMPORTANT]", crate::workspace::CalloutKind::Important),
+        ("[!WARNING]", crate::workspace::CalloutKind::Warning),
+        ("[!CAUTION]", crate::workspace::CalloutKind::Caution),
+    ] {
+        let needle = format!("<blockquote>\n<p>{marker}");
+        if body.contains(&needle) {
+            let rep = format!(
+                "<blockquote class=\"callout {}\"><p class=\"callout-title\">{} {}</p><p>",
+                kind.css_class(),
+                kind.icon(),
+                kind.label()
+            );
+            body = body.replace(&needle, &rep);
+        }
+    }
     // bang cuon ngang trong khung rieng khi qua rong (xem tren man hinh)
     let body = body.replace("<table", "<div class=\"tw\"><table").replace("</table>", "</table></div>");
     let script = if auto_print { "<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},500)})</script>" } else { "" };
@@ -2055,9 +2255,16 @@ th,td{border:1px solid #c5ccd6;padding:5px 12px;vertical-align:top}\
 th{background:#e9f0fb;font-weight:600}\
 tbody tr:nth-child(even) td{background:#f7f9fc}\
 code{background:#f0f0f0;padding:1px 4px;border-radius:4px}\
-pre{background:#f6f8fa;padding:12px;overflow-x:auto;border-radius:6px}\
+pre{background:#f6f8fa;border:1px solid #d8dee4;padding:12px;overflow-x:auto;border-radius:8px;line-height:1.5}\
 pre code{background:none;padding:0}\
-blockquote{border-left:4px solid #e8930c;margin-left:0;padding-left:14px;color:#57606a}\
+.tok-kw{color:#cf222e;font-weight:600}.tok-str{color:#0a3069}.tok-num{color:#0550ae}.tok-cmt{color:#6e7781;font-style:italic}.tok-ty{color:#8250df}.tok-acc{color:#953800}\
+blockquote{border-left:4px solid #e8930c;margin-left:0;padding:4px 14px;color:#57606a}\
+.callout{border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;color:#1f2328}.callout-title{font-weight:700;margin:0 0 4px}\
+.callout-note{border-left-color:#2563eb;background:#eff6ff}.callout-note .callout-title{color:#1d4ed8}\
+.callout-tip{border-left-color:#059669;background:#ecfdf5}.callout-tip .callout-title{color:#047857}\
+.callout-important{border-left-color:#7c3aed;background:#f5f3ff}.callout-important .callout-title{color:#6d28d9}\
+.callout-warning{border-left-color:#d97706;background:#fffbeb}.callout-warning .callout-title{color:#b45309}\
+.callout-caution{border-left-color:#dc2626;background:#fef2f2}.callout-caution .callout-title{color:#b91c1c}\
 img{max-width:100%;height:auto}\
 math{font-size:1.15em}math[display=block]{margin:.9em 0}\
 @media print{body{max-width:none;padding:0}pre{white-space:pre-wrap}\
@@ -2106,6 +2313,14 @@ mod html_tests {
         assert!(h.contains("$0,777/m") && h.contains("$8,5/thang"), "mat dau $ tien te trong HTML: {h}");
         assert_eq!(h.matches("<math").count(), 1, "chi cong thuc that moi duoc render MathML: {h}");
     }
+
+    #[test]
+    fn html_export_renders_callout_and_syntax() {
+        let md = "> [!WARNING]\n> Kiem tra an mon.\n\n```python\ndef f(x):\n    return x\n```\n";
+        let h = html_from_markdown(md, "T", false, Path::new("."));
+        assert!(h.contains("callout-warning"), "{h}");
+        assert!(h.contains("tok-kw\">def"), "{h}");
+    }
 }
 
 fn docx_today() -> String {
@@ -2134,6 +2349,8 @@ Ctrl+Shift+T    Mở lại tab đã đóng
 Ctrl+P          In / Lưu PDF
 Ctrl+Shift+P    Bảng lệnh nhanh (@ tiêu đề, : số dòng)
 Alt+M           Chuyển công thức MathType ⇄ LaTeX
+Ctrl+V          Dán ảnh (lưu assets/) hoặc dán bảng Excel → Markdown
+Tab / Shift+Tab Thụt / giảm thụt lề danh sách & dòng chọn
 # Soạn thảo
 Ctrl+B          Đậm
 Ctrl+I          Nghiêng
