@@ -1,0 +1,1965 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-accent="blue" data-width="comfortable" data-font="sans" data-math="mathtype">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown Tabs v0.8.0 — Bản demo giao diện & tính năng mới</title>
+<style>
+:root {
+  --font-ui: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-read: "Inter", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+  --font-math: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+
+  --bg-tabstrip: #E6ECF5;
+  --bg-chrome: #F4F7FC;
+  --bg-canvas: #ECF0F6;
+  --bg-paper: #FFFFFF;
+  --bg-code: #F6F8FA;
+  --bg-code-head: #ECEFF4;
+  --bg-tbl-head: #EEF3FA;
+  --bg-tbl-alt: #F7F9FC;
+  --bg-hover: rgba(15, 23, 42, 0.06);
+  --bg-line-active: rgba(37, 99, 235, 0.06);
+
+  --border: #D4DDE9;
+  --border-strong: #B5C3D6;
+  --ink: #0F172A;
+  --ink-2: #334155;
+  --ink-3: #64748B;
+
+  --ok: #059669;
+  --amber: #D97706;
+  --danger: #DC2626;
+
+  /* Subtle semantic group tints (toolbar) */
+  --grp-file: #475569;
+  --grp-export: #0369A1;
+  --grp-export-bg: rgba(3, 105, 161, 0.08);
+  --grp-fmt: #334155;
+  --grp-math: #047857;
+  --grp-math-bg: rgba(4, 120, 87, 0.08);
+  --grp-tool: #6D28D9;
+  --grp-tool-bg: rgba(109, 40, 217, 0.07);
+
+  /* Syntax highlight */
+  --syn-kw: #CF222E;
+  --syn-fn: #8250DF;
+  --syn-str: #0A3069;
+  --syn-num: #0550AE;
+  --syn-cmt: #6E7781;
+  --syn-op: #953800;
+
+  /* Accent default: Blue */
+  --accent: #2563EB;
+  --accent-text: #1D4ED8;
+  --accent-soft: #DBEAFE;
+  --accent-line: #93C5FD;
+  --accent-fg: #FFFFFF;
+
+  --shadow-paper: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.05);
+  --shadow-pop: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --paper-max: 960px;
+}
+
+[data-theme="sepia"] {
+  --bg-tabstrip: #E4DAC6;
+  --bg-chrome: #EFE7D6;
+  --bg-canvas: #E9E0CD;
+  --bg-paper: #FAF4E6;
+  --bg-code: #F1E9D6;
+  --bg-code-head: #E8DEC7;
+  --bg-tbl-head: #EDE3CC;
+  --bg-tbl-alt: #F4ECDA;
+  --bg-hover: rgba(92, 67, 36, 0.08);
+  --bg-line-active: rgba(146, 64, 14, 0.07);
+  --border: #D4C5AA;
+  --border-strong: #B8A482;
+  --ink: #3B2E1E;
+  --ink-2: #574530;
+  --ink-3: #7A664D;
+  --grp-export: #0E7490;
+  --grp-export-bg: rgba(14, 116, 144, 0.09);
+  --grp-math: #15803D;
+  --grp-math-bg: rgba(21, 128, 61, 0.09);
+  --grp-tool: #7E22CE;
+  --grp-tool-bg: rgba(126, 34, 206, 0.08);
+  --shadow-paper: 0 1px 4px rgba(60, 40, 15, 0.08), 0 8px 24px rgba(60, 40, 15, 0.06);
+}
+
+[data-theme="dark"] {
+  --bg-tabstrip: #0B0F17;
+  --bg-chrome: #131926;
+  --bg-canvas: #0E131D;
+  --bg-paper: #172030;
+  --bg-code: #0D1117;
+  --bg-code-head: #161B22;
+  --bg-tbl-head: #1E293B;
+  --bg-tbl-alt: #1B2537;
+  --bg-hover: rgba(248, 250, 252, 0.08);
+  --bg-line-active: rgba(96, 165, 250, 0.09);
+  --border: #263246;
+  --border-strong: #3C4E6A;
+  --ink: #F1F5F9;
+  --ink-2: #CBD5E1;
+  --ink-3: #94A3B8;
+  --ok: #34D399;
+  --amber: #FBBF24;
+  --danger: #F87171;
+  --grp-file: #CBD5E1;
+  --grp-export: #38BDF8;
+  --grp-export-bg: rgba(56, 189, 248, 0.12);
+  --grp-fmt: #E2E8F0;
+  --grp-math: #34D399;
+  --grp-math-bg: rgba(52, 211, 153, 0.12);
+  --grp-tool: #C4B5FD;
+  --grp-tool-bg: rgba(167, 139, 250, 0.13);
+  --syn-kw: #FF7B72;
+  --syn-fn: #D2A8FF;
+  --syn-str: #A5D6FF;
+  --syn-num: #79C0FF;
+  --syn-cmt: #8B949E;
+  --syn-op: #FFA657;
+  --shadow-paper: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 18px 42px rgba(0, 0, 0, 0.58);
+}
+
+[data-accent="blue"] { --accent: #2563EB; --accent-text: #1D4ED8; --accent-soft: #DBEAFE; --accent-line: #93C5FD; --accent-fg: #FFFFFF; }
+[data-theme="dark"][data-accent="blue"] { --accent: #60A5FA; --accent-text: #93C5FD; --accent-soft: rgba(96,165,250,.18); --accent-line: rgba(96,165,250,.45); --accent-fg: #0B0F17; }
+[data-accent="emerald"] { --accent: #059669; --accent-text: #047857; --accent-soft: #D1FAE5; --accent-line: #6EE7B7; --accent-fg: #FFFFFF; }
+[data-theme="dark"][data-accent="emerald"] { --accent: #34D399; --accent-text: #6EE7B7; --accent-soft: rgba(52,211,153,.18); --accent-line: rgba(52,211,153,.45); --accent-fg: #0B0F17; }
+[data-accent="coral"] { --accent: #E24E28; --accent-text: #C2410C; --accent-soft: #FFEDD5; --accent-line: #FDBA74; --accent-fg: #FFFFFF; }
+[data-theme="dark"][data-accent="coral"] { --accent: #FB926E; --accent-text: #FDBA74; --accent-soft: rgba(251,146,110,.18); --accent-line: rgba(251,146,110,.45); --accent-fg: #0B0F17; }
+[data-accent="violet"] { --accent: #7C3AED; --accent-text: #6D28D9; --accent-soft: #EDE9FE; --accent-line: #C4B5FD; --accent-fg: #FFFFFF; }
+[data-theme="dark"][data-accent="violet"] { --accent: #A78BFA; --accent-text: #C4B5FD; --accent-soft: rgba(167,139,250,.18); --accent-line: rgba(167,139,250,.45); --accent-fg: #0B0F17; }
+
+[data-font="sans"] { --font-read: "Inter", "Segoe UI", -apple-system, system-ui, sans-serif; }
+[data-font="segoe"] { --font-read: "Segoe UI", Arial, sans-serif; }
+[data-font="serif"] { --font-read: "Times New Roman", "Georgia", "Cambria", serif; }
+
+[data-width="compact"] { --paper-max: 760px; }
+[data-width="comfortable"] { --paper-max: 960px; }
+[data-width="full"] { --paper-max: 100%; }
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  font-family: var(--font-ui); font-size: 13.5px; color: var(--ink);
+  background: var(--bg-canvas); -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; color: inherit; }
+
+.app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
+.zen-mode .toolbar, .zen-mode .sidebar, .zen-mode .statusbar, .zen-mode .findbar { display: none !important; }
+.zen-mode .resizer { display: none !important; }
+
+/* ---- ROW 1: HEADER + TABS ---- */
+.top-header {
+  height: 40px; flex: 0 0 40px;
+  background: var(--bg-tabstrip);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: stretch; gap: 6px;
+  padding: 0 8px; user-select: none;
+}
+.brand-btn {
+  align-self: center; width: 28px; height: 28px; flex: 0 0 28px;
+  border: none; border-radius: 8px; background: var(--accent); color: var(--accent-fg);
+  font-weight: 700; font-size: 14px; cursor: pointer; display: grid; place-items: center;
+  transition: transform .12s;
+}
+.brand-btn:hover { transform: scale(1.04); }
+
+.tabs-scroll {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: flex-end; gap: 3px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-top: 5px;
+}
+.tabs-scroll::-webkit-scrollbar { display: none; }
+
+.tab {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 8px 0 10px; max-width: 210px; min-width: 96px; flex: 0 0 auto;
+  border-radius: 8px 8px 0 0; border: 1px solid transparent; border-bottom: none;
+  color: var(--ink-2); font-size: 12.5px; cursor: pointer; background: transparent;
+  transition: background .12s;
+}
+.tab.pinned { min-width: 46px; max-width: 140px; padding: 0 10px; }
+.tab:hover { background: var(--bg-hover); }
+.tab.active {
+  background: var(--bg-chrome); border-color: var(--border);
+  color: var(--ink); font-weight: 600;
+}
+.tab.active::before {
+  content: ""; position: absolute; left: 8px; right: 8px; top: 0; height: 2.5px;
+  background: var(--accent); border-radius: 0 0 2px 2px;
+}
+.tab.dragging { opacity: 0.45; }
+.tab.drop-target { box-shadow: inset 3px 0 0 var(--accent); }
+.tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: 0 0 7px; }
+.tab-pin { color: var(--accent-text); display: flex; flex: 0 0 auto; }
+.tab-close {
+  width: 18px; height: 18px; border: none; background: transparent; border-radius: 4px;
+  display: grid; place-items: center; color: var(--ink-3); cursor: pointer; flex: 0 0 18px; padding: 0;
+}
+.tab-close:hover { background: rgba(220,38,38,.12); color: var(--danger); }
+.tab-add {
+  align-self: center; margin-left: 2px; width: 26px; height: 26px; flex: 0 0 26px;
+  border: none; border-radius: 6px; background: transparent; color: var(--ink-2);
+  display: grid; place-items: center; cursor: pointer;
+}
+.tab-add:hover { background: var(--bg-hover); color: var(--ink); }
+
+.header-right {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 5px; margin-left: auto;
+}
+.h-btn {
+  height: 28px; min-width: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 7px;
+  background: transparent; color: var(--ink-2); cursor: pointer; display: inline-flex;
+  align-items: center; justify-content: center; gap: 5px; font-size: 12.5px;
+}
+.h-btn:hover { background: var(--bg-hover); color: var(--ink); }
+.h-btn.active { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
+
+.seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  background: var(--bg-chrome); border: 1px solid var(--border); border-radius: 9px;
+}
+.seg button {
+  height: 24px; padding: 0 9px; border: none; border-radius: 6px; background: transparent;
+  color: var(--ink-2); font-size: 12px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); background: var(--bg-hover); }
+.seg button.active { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+
+/* ---- ROW 2: MODERN GROUPED TOOLBAR ---- */
+.toolbar {
+  min-height: 40px; flex: 0 0 auto;
+  background: var(--bg-chrome); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  padding: 4px 10px; user-select: none;
+}
+.tb-group {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px 4px; border-radius: 8px;
+}
+.tb-group.grp-export { background: var(--grp-export-bg); border: 1px solid rgba(3,105,161,0.16); }
+.tb-group.grp-math { background: var(--grp-math-bg); border: 1px solid rgba(4,120,87,0.16); }
+.tb-group.grp-tool { background: var(--grp-tool-bg); border: 1px solid rgba(109,40,217,0.14); }
+.tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+
+.tb-btn {
+  height: 26px; min-width: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--ink-2); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: 12px; font-weight: 500; white-space: nowrap; position: relative;
+}
+.tb-btn:hover { background: var(--bg-hover); color: var(--ink); }
+.tb-btn:disabled { opacity: 0.4; cursor: default; }
+.tb-btn.lbl-export { color: var(--grp-export); font-weight: 600; padding: 0 7px; }
+.tb-btn.lbl-export:hover { background: rgba(3,105,161,0.14); }
+.tb-btn.lbl-math { color: var(--grp-math); font-weight: 600; padding: 0 7px; }
+.tb-btn.lbl-math:hover { background: rgba(4,120,87,0.14); }
+.tb-btn.lbl-tool { color: var(--grp-tool); }
+.tb-btn.active { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); }
+.tb-btn.math-mode-btn {
+  background: var(--bg-paper); border: 1px solid var(--border-strong);
+  color: var(--grp-math); font-weight: 600; padding: 0 8px;
+}
+.tb-btn.math-mode-btn.is-latex { color: var(--amber); border-color: var(--amber); }
+.caret { font-size: 9px; opacity: 0.65; margin-left: -1px; }
+
+/* ---- FIND BAR ---- */
+.findbar {
+  display: none; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 5px 12px; background: var(--bg-chrome); border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.findbar.open { display: flex; }
+.findbar input {
+  height: 26px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--bg-paper); width: 170px; outline: none; font-size: 12.5px;
+}
+.findbar input:focus { border-color: var(--accent); }
+.find-count { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); min-width: 34px; text-align: center; }
+
+/* ---- WORKSPACE ---- */
+.workspace { flex: 1 1 auto; display: flex; min-height: 0; overflow: hidden; position: relative; }
+
+/* Sidebar */
+.sidebar {
+  width: 248px; min-width: 170px; max-width: 420px; flex: 0 0 auto;
+  background: var(--bg-chrome); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.sidebar.hidden { display: none; }
+.sb-tabs {
+  display: flex; align-items: center; gap: 4px; padding: 6px 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.sb-tab {
+  position: relative; padding: 6px 10px 8px; border: none; background: transparent;
+  font-size: 12.5px; font-weight: 500; color: var(--ink-3); cursor: pointer;
+}
+.sb-tab.active { color: var(--accent-text); font-weight: 600; }
+.sb-tab.active::after {
+  content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px;
+  background: var(--accent); border-radius: 2px 2px 0 0;
+}
+.sb-actions { margin-left: auto; display: flex; gap: 2px; padding-bottom: 4px; }
+.sb-mini {
+  width: 22px; height: 22px; border: none; background: transparent; border-radius: 5px;
+  color: var(--ink-3); cursor: pointer; display: grid; place-items: center; font-size: 12px;
+}
+.sb-mini:hover { background: var(--bg-hover); color: var(--ink); }
+.sb-search-wrap { padding: 8px 10px 6px; }
+.sb-search {
+  width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--border);
+  border-radius: 7px; background: var(--bg-paper); font-size: 12.5px; outline: none;
+}
+.sb-search:focus { border-color: var(--accent); }
+.sb-body { flex: 1 1 auto; overflow-y: auto; padding: 4px 8px 12px; }
+
+.toc-item {
+  display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 6px;
+  font-size: 12.5px; color: var(--ink-2); cursor: pointer; user-select: none;
+  border-left: 2.5px solid transparent; transition: background .1s;
+}
+.toc-item:hover { background: var(--bg-hover); color: var(--ink); }
+.toc-item.lvl-1 { font-weight: 600; color: var(--ink); }
+.toc-item.active {
+  background: var(--accent-soft); color: var(--accent-text);
+  font-weight: 600; border-left-color: var(--accent);
+}
+.toc-item.collapsed-child { display: none; }
+.toc-chev {
+  width: 14px; height: 14px; flex: 0 0 14px; display: grid; place-items: center;
+  font-size: 9px; color: var(--ink-3); border-radius: 3px;
+}
+.toc-chev:hover { background: var(--bg-hover); }
+.toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tree-section {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--ink-3);
+  padding: 10px 8px 4px; text-transform: uppercase; display: flex; align-items: center; justify-content: space-between;
+}
+.tree-row {
+  display: flex; align-items: center; gap: 6px; padding: 4.5px 8px; border-radius: 6px;
+  font-size: 12.5px; color: var(--ink-2); cursor: pointer;
+}
+.tree-row:hover { background: var(--bg-hover); color: var(--ink); }
+.tree-row.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.tree-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit {
+  padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-paper);
+}
+.search-hit:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.search-hit-file { font-size: 11.5px; font-weight: 600; color: var(--accent-text); }
+.search-hit-line { font-size: 11.5px; color: var(--ink-2); font-family: var(--font-mono); margin-top: 2px; }
+
+/* Resizer */
+.resizer {
+  width: 5px; flex: 0 0 5px; cursor: col-resize; background: transparent; position: relative; z-index: 3;
+}
+.resizer:hover, .resizer.dragging { background: var(--accent-line); }
+
+/* Editor pane */
+.editor-pane {
+  flex: 1 1 50%; min-width: 220px; display: none; background: var(--bg-paper);
+  border-right: 1px solid var(--border); overflow: hidden; position: relative;
+}
+.editor-pane.visible { display: flex; }
+.editor-wrap { display: flex; width: 100%; height: 100%; overflow: hidden; }
+.gutter {
+  width: 44px; flex: 0 0 44px; background: var(--bg-chrome); border-right: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; color: var(--ink-3);
+  padding: 12px 8px 40px 4px; text-align: right; overflow: hidden; user-select: none;
+}
+.gutter-line.cur { color: var(--accent-text); font-weight: 700; }
+.editor-textarea {
+  flex: 1 1 auto; border: none; outline: none; resize: none;
+  background: transparent; color: var(--ink); font-family: var(--font-mono);
+  font-size: 13px; line-height: 1.65; padding: 12px 16px 60px; overflow: auto;
+  tab-size: 2; white-space: pre-wrap;
+}
+.editor-textarea.nowrap { white-space: pre; }
+.editor-badge {
+  position: absolute; right: 14px; bottom: 12px; font-size: 11px; color: var(--ink-3);
+  background: var(--bg-chrome); border: 1px solid var(--border); border-radius: 6px;
+  padding: 3px 8px; pointer-events: none;
+}
+
+/* Preview pane */
+.preview-pane {
+  flex: 1 1 50%; min-width: 260px; overflow-y: auto; background: var(--bg-canvas);
+  padding: 18px 22px 48px; display: none;
+}
+.preview-pane.visible { display: block; }
+.paper {
+  max-width: var(--paper-max); margin: 0 auto; background: var(--bg-paper);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-paper);
+  padding: 34px 44px 44px; font-family: var(--font-read); line-height: 1.68;
+  transition: max-width .18s ease;
+}
+.paper h1 {
+  font-size: 1.9em; line-height: 1.25; margin: 0 0 .55em; padding-bottom: .28em;
+  border-bottom: 1px solid var(--border); letter-spacing: -0.02em;
+}
+.paper h2 {
+  font-size: 1.42em; line-height: 1.3; margin: 1.35em 0 .5em; padding-bottom: .22em;
+  border-bottom: 1px solid var(--border); letter-spacing: -0.015em;
+}
+.paper h3 { font-size: 1.15em; margin: 1.1em 0 .4em; }
+.paper p { margin: 0 0 .82em; color: var(--ink-2); }
+.paper strong { color: var(--ink); font-weight: 600; }
+.paper ul, .paper ol { margin: 0 0 .85em; padding-left: 1.5em; color: var(--ink-2); }
+.paper li { margin: .26em 0; }
+.paper code.inline {
+  font-family: var(--font-mono); font-size: .88em; background: var(--bg-code);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; color: #C2410C;
+}
+[data-theme="dark"] .paper code.inline { color: #FDBA74; }
+.paper hr { border: none; border-top: 1px solid var(--border); margin: 1.3em 0; }
+.paper a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Task list */
+.task-item { list-style: none; margin-left: -1.3em; display: flex; align-items: flex-start; gap: 8px; }
+.task-item input[type="checkbox"] {
+  margin-top: 4px; width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer;
+}
+.task-item.done span { text-decoration: line-through; color: var(--ink-3); }
+
+/* Callout / Alerts */
+.callout {
+  border-left: 4px solid var(--c-bar); background: var(--c-bg);
+  border-radius: 0 8px 8px 0; padding: 11px 14px; margin: 12px 0;
+  font-size: .95em;
+}
+.callout-title {
+  display: flex; align-items: center; gap: 6px; font-weight: 700;
+  color: var(--c-bar); font-size: .88em; margin-bottom: 4px; letter-spacing: .01em;
+}
+.callout p { margin: 0; color: var(--ink-2); }
+.callout-note { --c-bar: #2563EB; --c-bg: rgba(37, 99, 235, 0.08); }
+.callout-tip { --c-bar: #059669; --c-bg: rgba(5, 150, 105, 0.08); }
+.callout-important { --c-bar: #7C3AED; --c-bg: rgba(124, 58, 237, 0.08); }
+.callout-warning { --c-bar: #D97706; --c-bg: rgba(217, 119, 6, 0.09); }
+.callout-caution { --c-bar: #DC2626; --c-bg: rgba(220, 38, 38, 0.08); }
+[data-theme="dark"] .callout-note { --c-bar: #60A5FA; --c-bg: rgba(96, 165, 250, 0.12); }
+[data-theme="dark"] .callout-tip { --c-bar: #34D399; --c-bg: rgba(52, 211, 153, 0.12); }
+[data-theme="dark"] .callout-important { --c-bar: #A78BFA; --c-bg: rgba(167, 139, 250, 0.12); }
+[data-theme="dark"] .callout-warning { --c-bar: #FBBF24; --c-bg: rgba(251, 191, 36, 0.12); }
+[data-theme="dark"] .callout-caution { --c-bar: #F87171; --c-bg: rgba(248, 113, 113, 0.12); }
+
+/* Code block with syntax highlighting */
+.code-card {
+  border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+  background: var(--bg-code); margin: 12px 0;
+}
+.code-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 10px; background: var(--bg-code-head); border-bottom: 1px solid var(--border);
+  font-size: 11.5px; color: var(--ink-3);
+}
+.code-lang { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.code-actions { display: flex; gap: 5px; }
+.code-btn {
+  border: 1px solid var(--border); background: var(--bg-paper); color: var(--ink-2);
+  border-radius: 5px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+}
+.code-btn:hover { border-color: var(--accent-line); color: var(--accent-text); }
+.code-body {
+  margin: 0; padding: 12px 14px; font-family: var(--font-mono); font-size: 12.5px;
+  line-height: 1.55; overflow-x: auto; white-space: pre; word-break: normal; overflow-wrap: normal;
+}
+.code-card.wrap .code-body { white-space: pre-wrap; overflow-wrap: break-word; }
+.syn-kw { color: var(--syn-kw); font-weight: 600; }
+.syn-fn { color: var(--syn-fn); }
+.syn-str { color: var(--syn-str); }
+.syn-num { color: var(--syn-num); }
+.syn-cmt { color: var(--syn-cmt); font-style: italic; }
+.syn-op { color: var(--syn-op); }
+
+/* MathType-grade formula cards + toggle */
+.math-card {
+  position: relative; margin: 14px 0; padding: 16px 20px;
+  background: var(--bg-code); border: 1px solid var(--border); border-radius: 9px;
+  display: flex; justify-content: center; align-items: center; overflow-x: auto;
+}
+.math-card:hover .math-tools { opacity: 1; }
+.math-tools {
+  position: absolute; top: 6px; right: 8px; display: flex; gap: 4px;
+  opacity: 0; transition: opacity .15s;
+}
+.math-card.show-latex .math-tools { opacity: 1; }
+.math-chip {
+  border: 1px solid var(--border); background: var(--bg-paper); color: var(--ink-2);
+  border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-weight: 600; cursor: pointer;
+}
+.math-chip:hover { border-color: var(--accent-line); color: var(--accent-text); }
+.math-raw {
+  display: none; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6;
+  color: var(--grp-math); white-space: pre-wrap; width: 100%; padding-right: 110px;
+}
+[data-math="latex"] .math-card:not(.force-mt) .math-rendered,
+.math-card.show-latex .math-rendered { display: none; }
+[data-math="latex"] .math-card:not(.force-mt) .math-raw,
+.math-card.show-latex .math-raw { display: block; }
+
+/* Pure CSS/HTML MathType Typography */
+.mt {
+  font-family: var(--font-math); font-size: 1.24em; color: var(--ink);
+  display: inline-flex; align-items: center; gap: 3px; line-height: 1.3;
+}
+.mt i { font-style: italic; }
+.mt .rm { font-style: normal; }
+.mt .op { padding: 0 3px; font-style: normal; }
+.mt-inline { font-size: 1.08em; vertical-align: -1px; padding: 0 2px; }
+.mt-inline-raw { display: none; font-family: var(--font-mono); font-size: .88em; color: var(--grp-math); background: var(--grp-math-bg); padding: 0 4px; border-radius: 4px; }
+[data-math="latex"] .mt-inline-view { display: none; }
+[data-math="latex"] .mt-inline-raw { display: inline; }
+
+.mt-frac {
+  display: inline-flex; flex-direction: column; align-items: center;
+  vertical-align: middle; margin: 0 3px; font-size: .92em; line-height: 1.15;
+}
+.mt-frac .num { padding: 0 4px 2px; border-bottom: 1.35px solid currentColor; width: 100%; text-align: center; }
+.mt-frac .den { padding: 2px 4px 0; width: 100%; text-align: center; }
+.mt-sup, .mt-sub { font-size: .7em; line-height: 1; }
+.mt-ss { display: inline-flex; flex-direction: column; vertical-align: middle; font-size: .68em; line-height: 1.05; margin-left: 1px; margin-right: 2px; }
+.mt-big {
+  display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle;
+  margin: 0 4px; line-height: 1.02;
+}
+.mt-big .lim { font-size: .65em; }
+.mt-big .sym { font-size: 1.55em; line-height: .95; }
+.mt-aligned {
+  display: grid; grid-template-columns: auto auto auto; gap: 10px 4px; align-items: center;
+  font-family: var(--font-math); font-size: 1.18em;
+}
+.mt-aligned .lhs { justify-self: end; }
+.mt-aligned .eq { justify-self: center; padding: 0 4px; }
+.mt-aligned .rhs { justify-self: start; }
+.mt-cases {
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.mt-brace {
+  font-size: 3.1em; line-height: .82; font-weight: 300; display: flex; align-items: center;
+  transform: scaleY(1.28); margin-top: -3px;
+}
+.mt-cases-rows { display: flex; flex-direction: column; justify-content: center; gap: 5px; text-align: left; }
+.mt-matrix {
+  display: inline-flex; align-items: stretch; border-left: 1.8px solid currentColor; border-right: 1.8px solid currentColor;
+  border-radius: 5px / 18px; padding: 4px 10px;
+}
+.mt-matrix-grid { display: grid; grid-template-columns: auto auto; gap: 4px 18px; text-align: center; }
+.mt-sqrt { display: inline-flex; align-items: stretch; vertical-align: middle; margin: 0 2px; position: relative; }
+.mt-rad {
+  width: 11px; flex: 0 0 11px; display: flex; align-items: stretch; margin-right: -1px;
+}
+.mt-rad svg { width: 100%; height: 100%; overflow: visible; }
+.mt-rad-n {
+  font-size: .56em; position: relative; top: -4px; margin-right: -5px; z-index: 1; line-height: 1;
+}
+.mt-rad-body { border-top: 1.4px solid currentColor; padding: 3px 5px 1px 3px; display: inline-flex; align-items: center; gap: 2px; }
+
+/* Tables (100% auto-resize) */
+.tbl-wrap { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.tbl-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 4px 10px; background: var(--bg-code-head); border-bottom: 1px solid var(--border);
+  font-size: 11px; color: var(--ink-3);
+}
+.tbl-toolbar .btns { display: flex; gap: 4px; }
+.paper table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: .92em; }
+.paper th, .paper td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; word-wrap: break-word; }
+.paper th { background: var(--bg-tbl-head); font-weight: 600; color: var(--ink); text-align: left; }
+.paper tr:nth-child(even) td { background: var(--bg-tbl-alt); }
+.paper tr:last-child td { border-bottom: none; }
+.num-col { text-align: right !important; font-variant-numeric: tabular-nums; }
+
+/* Interactive image figure */
+.fig-card {
+  margin: 14px 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-code); text-align: center; cursor: zoom-in; transition: border-color .15s;
+}
+.fig-card:hover { border-color: var(--accent-line); }
+.fig-caption { font-size: 12px; color: var(--ink-3); margin-top: 8px; }
+
+/* ---- STATUS BAR ---- */
+.statusbar {
+  height: 26px; flex: 0 0 26px; background: var(--bg-chrome); border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 0 12px; font-size: 11.5px; color: var(--ink-3); user-select: none;
+}
+.sb-left, .sb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.status-dot { font-weight: 600; color: var(--ok); white-space: nowrap; }
+.status-dot.dirty { color: var(--amber); }
+.st-btn {
+  border: none; background: transparent; padding: 1px 5px; border-radius: 4px;
+  font-size: 11.5px; color: var(--ink-2); cursor: pointer;
+}
+.st-btn:hover { background: var(--bg-hover); }
+.st-btn.on { color: var(--accent-text); font-weight: 600; }
+
+/* ---- POPOVERS / MODALS / LIGHTBOX ---- */
+.backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.42); backdrop-filter: blur(2px);
+  display: none; align-items: flex-start; justify-content: center; padding-top: 64px; z-index: 50;
+}
+.backdrop.open { display: flex; }
+.modal {
+  background: var(--bg-paper); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: var(--shadow-pop); width: min(560px, 92vw); overflow: hidden;
+}
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
+  background: var(--bg-chrome); border-bottom: 1px solid var(--border); font-weight: 600;
+}
+.modal-body { padding: 14px 16px; max-height: 70vh; overflow-y: auto; }
+.modal-foot {
+  display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px;
+  background: var(--bg-chrome); border-top: 1px solid var(--border);
+}
+.btn-primary {
+  background: var(--accent); color: var(--accent-fg); border: none; border-radius: 7px;
+  padding: 6px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.btn-sec {
+  background: var(--bg-paper); color: var(--ink); border: 1px solid var(--border-strong);
+  border-radius: 7px; padding: 6px 12px; font-size: 12.5px; cursor: pointer;
+}
+.btn-sec:hover { background: var(--bg-hover); }
+
+/* Command Palette */
+.cmd-input {
+  width: 100%; height: 36px; border: 1px solid var(--accent-line); border-radius: 8px;
+  padding: 0 12px; font-size: 13.5px; background: var(--bg-paper); outline: none;
+}
+.cmd-list { margin-top: 8px; max-height: 290px; overflow-y: auto; }
+.cmd-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 12.5px;
+}
+.cmd-item.selected, .cmd-item:hover { background: var(--accent-soft); color: var(--accent-text); }
+.cmd-kbd {
+  font-family: var(--font-mono); font-size: 10.5px; padding: 1px 6px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg-chrome); color: var(--ink-3);
+}
+
+/* Symbol Picker Popover */
+.popover {
+  position: fixed; background: var(--bg-paper); border: 1px solid var(--border-strong);
+  border-radius: 10px; box-shadow: var(--shadow-pop); z-index: 60; padding: 10px; display: none;
+}
+.popover.open { display: block; }
+.sym-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 8px; }
+.sym-cell {
+  height: 30px; min-width: 38px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-code); cursor: pointer; font-size: 13px; display: grid; place-items: center;
+}
+.sym-cell:hover { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
+.pop-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.pop-tab {
+  border: none; background: transparent; padding: 4px 8px; border-radius: 5px;
+  font-size: 12px; cursor: pointer; color: var(--ink-2);
+}
+.pop-tab.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+/* Settings grid */
+.opt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 12.5px; }
+.opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.opt-field label { display: block; font-size: 11.5px; color: var(--ink-3); margin-bottom: 3px; font-weight: 600; }
+.opt-field select, .opt-field input[type="text"] {
+  width: 100%; height: 30px; border: 1px solid var(--border-strong); border-radius: 6px;
+  padding: 0 8px; background: var(--bg-paper); font-size: 12.5px;
+}
+.swatch-row { display: flex; gap: 8px; }
+.swatch {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+}
+.swatch.active { border-color: var(--ink); transform: scale(1.1); }
+
+/* Context menu */
+.ctx-menu {
+  position: fixed; min-width: 190px; background: var(--bg-paper); border: 1px solid var(--border-strong);
+  border-radius: 9px; box-shadow: var(--shadow-pop); padding: 4px; z-index: 70; display: none;
+}
+.ctx-menu.open { display: block; }
+.ctx-item {
+  width: 100%; text-align: left; border: none; background: transparent; padding: 6px 10px;
+  border-radius: 6px; font-size: 12.5px; cursor: pointer; display: flex; justify-content: space-between;
+}
+.ctx-item:hover { background: var(--accent-soft); color: var(--accent-text); }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+
+/* Lightbox */
+.lightbox {
+  position: fixed; inset: 0; background: rgba(2, 6, 23, 0.85); display: none;
+  flex-direction: column; align-items: center; justify-content: center; z-index: 80;
+}
+.lightbox.open { display: flex; }
+.lb-box {
+  background: var(--bg-paper); border-radius: 12px; padding: 20px; max-width: 90vw; max-height: 78vh;
+  overflow: auto; box-shadow: var(--shadow-pop);
+}
+.lb-bar {
+  margin-top: 12px; display: flex; gap: 8px; align-items: center; color: #F1F5F9; font-size: 12.5px;
+}
+
+/* Progress bar */
+.prog { height: 8px; border-radius: 99px; background: var(--bg-code-head); overflow: hidden; margin-top: 8px; }
+.prog > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 38px; left: 50%; transform: translateX(-50%) translateY(16px);
+  background: #0F172A; color: #F8FAFC; padding: 8px 16px; border-radius: 99px;
+  font-size: 12.5px; box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none;
+  transition: opacity .2s, transform .2s; z-index: 90;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.demo-pill {
+  font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent-text); letter-spacing: .03em;
+}
+@media (max-width: 1040px) {
+  .seg button .seg-lbl { display: none; }
+  .paper { padding: 22px 20px 30px; }
+}
+</style>
+</head>
+<body>
+<div class="app-shell" id="app">
+  <!-- ROW 1: UNIFIED TITLE + TABS + VIEW CONTROLS -->
+  <header class="top-header">
+    <button class="brand-btn" id="btnSidebar" title="Ẩn/hiện thanh bên (Mục lục / Thư mục)">M</button>
+    <div class="tabs-scroll" id="tabsBar"></div>
+
+    <div class="header-right">
+      <button class="h-btn" id="btnCmd" title="Bảng lệnh nhanh (Ctrl+Shift+P)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span style="font-size:11px;color:var(--ink-3)">Ctrl+Shift+P</span>
+      </button>
+      <div class="seg" role="tablist">
+        <button data-view="edit" title="Soạn thảo (Ctrl+1)"><span class="seg-lbl">Soạn thảo</span></button>
+        <button data-view="preview" class="active" title="Xem trước (Ctrl+2)"><span class="seg-lbl">Xem trước</span></button>
+        <button data-view="split" title="Chia đôi (Ctrl+3)"><span class="seg-lbl">Chia đôi</span></button>
+      </div>
+      <button class="h-btn" id="btnDisplay" title="Tùy biến giao diện đọc (Sáng/Tối/Sepia, Font, Độ rộng trang, Màu chủ đạo)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 1.4-3.4A2 2 0 0 1 14.8 15H17a5 5 0 0 0 5-5c0-4.4-4.5-8-10-8z"/></svg>
+      </button>
+      <button class="h-btn" id="btnThemeQuick" title="Chuyển nhanh Sáng → Giấy ấm (Sepia) → Tối">☀</button>
+      <button class="h-btn" id="btnZen" title="Chế độ Tập trung (Zen)">⛶</button>
+    </div>
+  </header>
+
+  <!-- ROW 2: MODERN GROUPED TOOLBAR -->
+  <nav class="toolbar" aria-label="Thanh công cụ">
+    <!-- File group -->
+    <div class="tb-group">
+      <button class="tb-btn" onclick="toast('Mở menu Tệp: Mới, Mở, Mở thư mục, Lưu thành…')">Tệp <span class="caret">▾</span></button>
+      <button class="tb-btn" onclick="saveActive()" title="Lưu (Ctrl+S)">Lưu</button>
+      <button class="tb-btn" onclick="toast('Danh sách 15 tệp mở gần đây')" title="Tệp gần đây">◷ <span class="caret">▾</span></button>
+    </div>
+    <div class="tb-sep"></div>
+
+    <!-- Export group with short clear labels -->
+    <div class="tb-group grp-export">
+      <button class="tb-btn lbl-export" onclick="openModal('modalWord')" title="Tùy chọn xuất Word (.docx)">Word</button>
+      <button class="tb-btn lbl-export" onclick="toast('Xuất PDF sạch qua Edge headless (không dính file:///)')" title="Xuất PDF sạch">PDF</button>
+      <button class="tb-btn lbl-export" onclick="toast('Đã tạo bản sao Markdown (.md)')" title="Xuất Markdown">MD</button>
+      <button class="tb-btn lbl-export" onclick="toast('Xuất HTML độc lập (có mục lục nổi, MathML, 3 giao diện)')" title="Xuất HTML">HTML</button>
+      <button class="tb-btn lbl-export" onclick="toast('Mở hộp thoại In (Ctrl+P) — đã tách khỏi Ctrl+Shift+P')" title="In (Ctrl+P)">In</button>
+      <button class="tb-btn lbl-export" onclick="openModal('modalBatch')" title="Xuất hàng loạt nhiều tab / thư mục">Lô…</button>
+    </div>
+    <div class="tb-sep"></div>
+
+    <!-- Undo/Redo group -->
+    <div class="tb-group">
+      <button class="tb-btn" id="btnUndo" title="Hoàn tác (Ctrl+Z)" disabled>↶</button>
+      <button class="tb-btn" id="btnRedo" title="Làm lại (Ctrl+Y)" disabled>↷</button>
+    </div>
+    <div class="tb-sep"></div>
+
+    <!-- Format group -->
+    <div class="tb-group">
+      <button class="tb-btn" onclick="applyInsert('**đậm**')" title="Đậm (Ctrl+B)"><b>B</b></button>
+      <button class="tb-btn" onclick="applyInsert('*nghiêng*')" title="Nghiêng (Ctrl+I)"><i>I</i></button>
+      <button class="tb-btn" onclick="applyInsert('~~gạch~~')" title="Gạch ngang"><s>S</s></button>
+      <button class="tb-btn" onclick="applyInsert('`mã`')" title="Mã trong dòng">&lt;/&gt;</button>
+      <button class="tb-btn" onclick="applyInsert('\n## Tiêu đề mới\n')" title="Tiêu đề H1–H6">H <span class="caret">▾</span></button>
+      <button class="tb-btn" onclick="applyInsert('\n- [ ] Việc cần kiểm tra\n')" title="Danh sách ô công việc">☑</button>
+      <button class="tb-btn" onclick="applyInsert('\n> [!WARNING]\n> Nội dung cảnh báo kỹ thuật.\n')" title="Chèn khối Callout">! <span class="caret">▾</span></button>
+    </div>
+    <div class="tb-sep"></div>
+
+    <!-- Math & Insert group -->
+    <div class="tb-group grp-math">
+      <button class="tb-btn lbl-math" onclick="applyInsert('\n| STT | Vị trí | Mức độ |\n|---:|:---|---:|\n| 1 | KP 12+400 | Trung bình |\n')" title="Chèn / Chỉnh bảng">Bảng</button>
+      <button class="tb-btn lbl-math" onclick="applyInsert('$C_R = \\frac{\\Delta m}{\\rho A t}$')" title="Công thức trong dòng">$x$</button>
+      <button class="tb-btn lbl-math" onclick="applyInsert('\n$$\\begin{aligned}\nP_f &= \\frac{2 S_{flow} t}{D} \\cdot \\frac{1 - \\frac{2}{3}\\frac{d}{t}}{1 - \\frac{2}{3}\\frac{d}{t M}}\n\\end{aligned}$$\n')" title="Công thức khối">$$</button>
+      <button class="tb-btn lbl-math" onclick="event.stopPropagation();openMathMenu(this)" title="Mẫu công thức">Σ <span class="caret">▾</span></button>
+      <button class="tb-btn lbl-math" id="btnSym" title="Bảng ký hiệu Hy Lạp, Toán tử & Đơn vị kỹ thuật">Ω <span class="caret">▾</span></button>
+      <button class="tb-btn math-mode-btn" id="btnMathMode" title="Chuyển chế độ hiển thị công thức: MathType ⇄ LaTeX">MathType</button>
+      <button class="tb-btn lbl-math" onclick="toast('Mở chọn ảnh hoặc dán trực tiếp từ Clipboard (Ctrl+V → assets/)')" title="Chèn / Dán ảnh">Ảnh</button>
+    </div>
+    <div class="tb-sep"></div>
+
+    <!-- Tools group -->
+    <div class="tb-group grp-tool">
+      <button class="tb-btn lbl-tool" id="btnFind" title="Tìm & Thay thế (Ctrl+F)">Tìm</button>
+      <button class="tb-btn lbl-tool" onclick="toast('Mở Sửa lỗi trình bày, font TCVN3/VNI/MathType & công thức (Ctrl+Shift+F)')" title="Sửa lỗi tự động">Sửa lỗi</button>
+      <button class="tb-btn lbl-tool" onclick="toast('Khác: Kiểm tra công thức, Căn bảng, Thống kê, Tự lưu 30s, Phím tắt F1')">Khác <span class="caret">▾</span></button>
+    </div>
+
+    <span class="demo-pill" style="margin-left:auto">DEMO v0.8.0</span>
+  </nav>
+
+  <!-- FIND / REPLACE BAR -->
+  <div class="findbar" id="findBar">
+    <span>Tìm:</span>
+    <input id="findInput" placeholder="Nhập từ khóa…">
+    <span class="find-count" id="findCount">0/0</span>
+    <button class="tb-btn" onclick="findJump(-1)">↑</button>
+    <button class="tb-btn" onclick="findJump(1)">↓</button>
+    <div class="tb-sep"></div>
+    <span>Thay:</span>
+    <input id="replaceInput" placeholder="Thay bằng…">
+    <button class="btn-sec" style="padding:3px 9px;font-size:12px" onclick="toast('Đã thay thế 1 vị trí')">Thay</button>
+    <button class="btn-sec" style="padding:3px 9px;font-size:12px" onclick="toast('Đã thay thế tất cả')">Tất cả</button>
+    <button class="tb-btn" onclick="toggleFind(false)" style="margin-left:auto">×</button>
+  </div>
+
+  <!-- WORKSPACE -->
+  <div class="workspace" id="workspace">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-tabs">
+        <button class="sb-tab active" data-sb="toc">Mục lục</button>
+        <button class="sb-tab" data-sb="files">Thư mục</button>
+        <div class="sb-actions" id="tocActions">
+          <button class="sb-mini" id="btnTocCollapse" title="Thu gọn / Mở rộng tất cả nhánh">▾</button>
+        </div>
+      </div>
+      <div class="sb-search-wrap">
+        <input class="sb-search" id="sbSearch" placeholder="Lọc tiêu đề…">
+      </div>
+      <div class="sb-body" id="sbBody"></div>
+    </aside>
+
+    <div class="resizer" id="rzSide" title="Kéo chỉnh độ rộng thanh bên"></div>
+
+    <section class="editor-pane" id="editorPane">
+      <div class="editor-wrap">
+        <div class="gutter" id="gutter"></div>
+        <textarea class="editor-textarea" id="editor" spellcheck="false"></textarea>
+      </div>
+      <div class="editor-badge">Hỗ trợ Ctrl+V dán ảnh / bảng Excel · Tab thụt lề · Ctrl+Z/Y</div>
+    </section>
+
+    <div class="resizer" id="rzSplit" style="display:none" title="Kéo chỉnh tỷ lệ chia đôi"></div>
+
+    <main class="preview-pane visible" id="previewPane">
+      <article class="paper" id="paper"></article>
+    </main>
+  </div>
+
+  <!-- STATUS BAR -->
+  <footer class="statusbar">
+    <div class="sb-left">
+      <span class="status-dot" id="stDirty">● Đã lưu</span>
+      <span style="opacity:.4">|</span>
+      <span id="stFile" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">BB2_Rev.1.0_Bao-cao-an-mon.md</span>
+      <span style="opacity:.4">|</span>
+      <span id="stMsg" style="color:var(--accent-text)">Sẵn sàng — thử bấm nút MathType ở thanh công cụ</span>
+    </div>
+    <div class="sb-right">
+      <button class="st-btn on" id="stMath" title="Chuyển chế độ công thức">MathType</button>
+      <span style="opacity:.4">|</span>
+      <button class="st-btn on" id="stWrap">Wrap: Bật</button>
+      <span style="opacity:.4">|</span>
+      <button class="st-btn on" id="stSync">Cuộn đồng bộ</button>
+      <span style="opacity:.4">|</span>
+      <button class="st-btn" id="stZoomOut">−</button>
+      <button class="st-btn" id="stZoomVal">100%</button>
+      <button class="st-btn" id="stZoomIn">+</button>
+      <span style="opacity:.4">|</span>
+      <span id="stMeta">UTF-8 | Dòng 1, Cột 1 | 412 từ</span>
+    </div>
+  </footer>
+</div>
+
+<!-- DISPLAY SETTINGS POPOVER -->
+<div class="popover" id="popDisplay" style="width:270px;right:44px;top:44px">
+  <div class="opt-row"><strong>Giao diện</strong>
+    <div class="seg">
+      <button data-set-theme="light" class="active">Sáng</button>
+      <button data-set-theme="sepia">Giấy ấm</button>
+      <button data-set-theme="dark">Tối</button>
+    </div>
+  </div>
+  <div class="opt-row"><strong>Màu chủ đạo</strong>
+    <div class="swatch-row">
+      <button class="swatch active" data-set-accent="blue" style="background:#2563EB" title="Xanh dương"></button>
+      <button class="swatch" data-set-accent="emerald" style="background:#059669" title="Lục ngọc"></button>
+      <button class="swatch" data-set-accent="coral" style="background:#E24E28" title="Cam san hô"></button>
+      <button class="swatch" data-set-accent="violet" style="background:#7C3AED" title="Tím"></button>
+    </div>
+  </div>
+  <div class="opt-row"><strong>Font đọc</strong>
+    <select id="selFont" style="width:142px;height:26px;border-radius:6px;border:1px solid var(--border);background:var(--bg-paper);padding:0 6px;font-size:12px">
+      <option value="sans">Inter (Hiện đại)</option>
+      <option value="segoe">Segoe UI (Chuẩn)</option>
+      <option value="serif">Times New Roman</option>
+    </select>
+  </div>
+  <div class="opt-row" style="margin-bottom:0"><strong>Độ rộng trang</strong>
+    <div class="seg">
+      <button data-set-width="compact">Gọn</button>
+      <button data-set-width="comfortable" class="active">Vừa</button>
+      <button data-set-width="full">Rộng</button>
+    </div>
+  </div>
+</div>
+
+<!-- SYMBOL PICKER POPOVER (Ω) -->
+<div class="popover" id="popSym" style="width:300px">
+  <div class="pop-tabs">
+    <button class="pop-tab active" data-sym-tab="greek">Hy Lạp</button>
+    <button class="pop-tab" data-sym-tab="ops">Toán tử</button>
+    <button class="pop-tab" data-sym-tab="eng">Đơn vị kỹ thuật</button>
+  </div>
+  <div class="sym-grid" id="symGrid"></div>
+</div>
+
+<!-- MATH TEMPLATES POPOVER (Σ) -->
+<div class="popover" id="popMath" style="width:320px">
+  <div style="font-size:11.5px;font-weight:700;color:var(--ink-3);margin-bottom:6px;letter-spacing:.03em">MẪU CÔNG THỨC CHUẨN MATHTYPE</div>
+  <div id="mathTplGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:5px"></div>
+</div>
+
+<!-- COMMAND PALETTE (Ctrl+Shift+P) -->
+<div class="backdrop" id="modalCmd">
+  <div class="modal" style="width:min(510px,92vw)">
+    <div class="modal-body" style="padding:12px">
+      <input class="cmd-input" id="cmdInput" placeholder="Gõ lệnh không dấu · @ tiêu đề · : dòng · tên tệp…">
+      <div class="cmd-list" id="cmdList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- DOCX EXPORT OPTIONS MODAL -->
+<div class="backdrop" id="modalWord">
+  <div class="modal">
+    <div class="modal-head"><span>Tùy chọn xuất Word (.docx)</span><button class="tb-btn" onclick="closeModal('modalWord')">×</button></div>
+    <div class="modal-body">
+      <div class="opt-row" style="background:var(--bg-code);padding:8px 10px;border-radius:8px;border:1px solid var(--border)">
+        <span>Cấu hình nhanh:</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn-sec" style="padding:3px 9px;font-size:11.5px" onclick="toast('Đã áp dụng mẫu: Báo cáo kỹ thuật VN (A4, Times New Roman 12pt, lề đóng quyển)')">Báo cáo kỹ thuật VN</button>
+          <button class="btn-sec" style="padding:3px 9px;font-size:11.5px" onclick="toast('Đã áp dụng mẫu: Bản gọn đọc nhanh (A4, Segoe UI 10.5pt, lề hẹp)')">Bản gọn đọc nhanh</button>
+        </div>
+      </div>
+      <div class="opt-grid">
+        <div class="opt-field"><label>Khổ giấy</label><select><option>A4 (210 × 297 mm)</option><option>Letter (216 × 279 mm)</option></select></div>
+        <div class="opt-field"><label>Hướng giấy</label><select><option>Dọc (Portrait)</option><option>Ngang (Landscape — bảng rộng)</option></select></div>
+        <div class="opt-field"><label>Font chữ chính</label><select><option>Times New Roman</option><option>Arial</option><option>Segoe UI</option><option>Inter</option></select></div>
+        <div class="opt-field"><label>Cỡ chữ / Giãn dòng</label><select><option>12 pt · Giãn 1.3</option><option>11 pt · Giãn 1.15</option><option>13 pt · Giãn 1.5</option></select></div>
+        <div class="opt-field"><label>Lề trang</label><select><option>Đóng quyển (T 3 · P 2 · Tr/D 2 cm)</option><option>Chuẩn (2.0 cm đều)</option><option>Hẹp (1.27 cm đều)</option></select></div>
+        <div class="opt-field"><label>Công thức toán</label><select><option>OMML Equation (sửa được trong Word)</option></select></div>
+        <div class="opt-field"><label>Tiêu đề đầu trang (Header)</label><input type="text" value="Báo cáo đánh giá ăn mòn — BB2 Rev.1.0"></div>
+        <div class="opt-field"><label>Chân trang (Footer)</label><input type="text" value="Tài liệu nội bộ · Trang X / Y"></div>
+      </div>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px">
+        <label><input type="checkbox" checked> Tự động đánh số đề mục (1., 1.1., 1.1.1.)</label>
+        <label><input type="checkbox" checked> Chèn Mục lục tự động (cập nhật được bằng Update Field trong Word)</label>
+        <label><input type="checkbox" checked> Giữ khung màu Callout và nền xám cho khối mã nguồn</label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-sec" onclick="closeModal('modalWord')">Hủy</button>
+      <button class="btn-primary" onclick="closeModal('modalWord');toast('Đã xuất BB2_Rev.1.0_Bao-cao-an-mon.docx (mô phỏng)')">Xuất file .docx</button>
+    </div>
+  </div>
+</div>
+
+<!-- BATCH EXPORT MODAL -->
+<div class="backdrop" id="modalBatch">
+  <div class="modal">
+    <div class="modal-head"><span>Xuất hàng loạt nhiều tệp</span><button class="tb-btn" onclick="closeModal('modalBatch')">×</button></div>
+    <div class="modal-body">
+      <div class="opt-field" style="margin-bottom:10px">
+        <label>Nguồn tệp</label>
+        <select><option>Tất cả tab đang mở (3 tệp)</option><option>Toàn bộ thư mục dự án (6 tệp, gồm thư mục con)</option></select>
+      </div>
+      <div style="font-size:12px;font-weight:600;color:var(--ink-3);margin-bottom:6px">Định dạng xuất</div>
+      <div style="display:flex;gap:14px;margin-bottom:12px;font-size:12.5px">
+        <label><input type="checkbox" checked> Word (.docx)</label>
+        <label><input type="checkbox" checked> PDF sạch (.pdf)</label>
+        <label><input type="checkbox"> HTML độc lập (.html)</label>
+      </div>
+      <div id="batchStatus" style="font-size:12px;color:var(--ink-2)">Sẵn sàng xuất vào thư mục <code>exports/</code>.</div>
+      <div class="prog"><div id="batchBar"></div></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-sec" onclick="closeModal('modalBatch')">Đóng</button>
+      <button class="btn-primary" onclick="runBatchDemo()">Bắt đầu xuất</button>
+    </div>
+  </div>
+</div>
+
+<!-- TAB CONTEXT MENU -->
+<div class="ctx-menu" id="tabCtx"></div>
+
+<!-- IMAGE LIGHTBOX -->
+<div class="lightbox" id="lightbox">
+  <div class="lb-box" id="lbContent"></div>
+  <div class="lb-bar">
+    <span id="lbCaption">Hình 1 — Sơ đồ hố ăn mòn cục bộ trên thành ống (bấm Esc để đóng)</span>
+    <button class="btn-sec" style="padding:3px 10px" onclick="lbZoom(-0.2)">−</button>
+    <span id="lbScale">100%</span>
+    <button class="btn-sec" style="padding:3px 10px" onclick="lbZoom(0.2)">+</button>
+    <button class="btn-sec" style="padding:3px 10px" onclick="closeLightbox()">Đóng (Esc)</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DOCS = [
+  {
+    id: 'bb2',
+    name: 'BB2_Rev.1.0_Bao-cao-an-mon.md',
+    path: 'D:\\DuAn\\DuongOng_BB2\\BB2_Rev.1.0_Bao-cao-an-mon.md',
+    pinned: false,
+    dirty: false,
+    text: `# Báo cáo Đánh giá Ăn mòn & Toàn vẹn Đường ống BB2
+
+Tài liệu minh họa giao diện mới **Markdown Tabs v0.8.0**. Chi phí bảo trì dự kiến: $0,777/m và ngân sách giám sát $8,5/tháng (dấu tiền tệ hiển thị đúng ở cả Xem trước, HTML và PDF).
+
+> [!IMPORTANT]
+> Bấm nút **MathType** trên thanh công cụ (hoặc thanh trạng thái) để chuyển đổi ngay giữa chế độ **MathType** và **LaTeX** cho toàn bộ tài liệu, hoặc rê chuột lên từng công thức để soi riêng lẻ.
+
+## 1. Tính toán tốc độ ăn mòn & áp suất phá hủy
+
+Tốc độ ăn mòn trung bình trong dòng được viết gọn như $C_R = \\frac{365 \\cdot (t_0 - t_m)}{\\Delta d}$ (mm/yr), không phá giãn dòng văn bản.
+
+### 1.1. Công thức đa dòng chuẩn MathType
+
+\`\`\`latex-demo
+M(d, L) = sqrt(1 + 0.6275*(L^2/(D*t)) - 0.003375*(L^2/(D*t))^2)
+P_f = (2 * S_flow * t / D) * ((1 - 2/3*(d/t)) / (1 - 2/3*(d/t*M)))
+\`\`\`
+
+### 1.2. Tổng tích lũy & hệ phương trình đánh giá
+
+Phân bố độ sâu khuyết tật theo mô hình xác suất Weibull và tiêu chí nghiệm thu.
+
+## 2. Kết quả kiểm tra tuyến ống
+
+Bảng tự co giãn khớp 100% bề rộng khung xem (kế thừa v0.7.10), không còn thanh cuộn ngang.
+
+## 3. Sơ đồ mặt cắt hố ăn mòn (bấm để phóng to)
+
+Nhấp vào hình bên dưới để mở **Lightbox phóng to/thu nhỏ**.
+
+> [!WARNING]
+> Tại vị trí **KP 12+400**, chiều dày còn lại $t_{min} = 7.4$ mm gần ngưỡng tối thiểu $t_{req} = 6.8$ mm. Cần kiểm tra UT xác nhận trong quý tới.
+
+## 4. Mã Python tính áp suất an toàn (tô màu cú pháp)
+
+Không còn lỗi ép bẻ chữ giữa từ; có nút bật/tắt **Ngắt dòng / Cuộn ngang**.
+
+## 5. Danh mục công việc tiếp theo
+
+- [x] Đối chiếu dữ liệu đo dày siêu âm (UT) năm 2026
+- [ ] Xác minh tiềm năng bảo vệ catốt tại KP 12+400 (-850 mV CSE)
+- [ ] Xuất báo cáo DOCX chuẩn A4 (có mục lục tự động & số trang)
+- [ ] Gửi bản PDF sạch (không dính đường dẫn file:///) cho tổ giám sát`
+  },
+  {
+    id: 'b31g',
+    name: 'Tinh-toan-ASME-B31G.md',
+    path: 'D:\\DuAn\\DuongOng_BB2\\Tinh-toan\\Tinh-toan-ASME-B31G.md',
+    pinned: true,
+    dirty: false,
+    text: `# Bảng tính nhanh ASME B31G (Modified)
+
+> [!TIP]
+> Tab này đang được **ghim (pin)** — luôn giữ vị trí cố định ở đầu dải tab. Nhấn chuột phải vào tab để bỏ ghim hoặc mở thư mục chứa tệp.
+
+## 1. Thông số đầu vào
+
+- Đường kính ngoài: $D = 406.4$ mm (16 inch)
+- Chiều dày danh định: $t = 12.7$ mm
+- Giới hạn chảy: $SMYS = 358$ MPa (API 5L X52)
+
+## 2. Kết quả nhanh
+
+- [x] Kiểm tra hệ số Bulging $M$
+- [ ] So sánh với RSTRENG 0.85dL`
+  },
+  {
+    id: 'note',
+    name: 'Ghi-chu-khao-sat.md',
+    path: 'D:\\DuAn\\DuongOng_BB2\\Ghi-chu\\Ghi-chu-khao-sat.md',
+    pinned: false,
+    dirty: true,
+    text: `# Ghi chú khảo sát hiện trường
+
+Tệp này có chấm cam báo **Chưa lưu**.
+
+> [!NOTE]
+> Nhiệt độ bề mặt ống đo lúc 09:30 là 38,5 °C, độ ẩm môi trường 74%.
+
+## 1. Điểm cần chụp ảnh bổ sung
+
+- [ ] Hố van KP 08+150 (có dấu hiệu bong tróc lớp sơn)
+- [ ] Trạm CP-03 kiểm tra điện thế tức thời (Instant-off)`
+  }
+];
+
+const FOLDER_TREE = [
+  { type: 'folder', name: 'DuongOng_BB2', open: true, children: [
+    { type: 'file', id: 'bb2', name: 'BB2_Rev.1.0_Bao-cao-an-mon.md', line: 'KP 12+400 · ASME B31G · UT · 7.4 mm' },
+    { type: 'folder', name: 'Tinh-toan', open: true, children: [
+      { type: 'file', id: 'b31g', name: 'Tinh-toan-ASME-B31G.md', line: 'SMYS = 358 MPa · API 5L X52 · D = 406.4 mm' },
+      { type: 'file', id: 'b31g', name: 'Kiem-tra-mat-kim-loai.md', line: 'Mất kim loại nội tại · CO2 · H2S' }
+    ]},
+    { type: 'folder', name: 'Ghi-chu', open: false, children: [
+      { type: 'file', id: 'note', name: 'Ghi-chu-khao-sat.md', line: 'KP 08+150 · CP-03 · Instant-off · 38,5 °C' },
+      { type: 'file', id: 'note', name: 'Bien-ban-hop-12-2026.md', line: 'Thống nhất lịch thay đoạn ống' }
+    ]}
+  ]}
+];
+
+const SYMBOLS = {
+  greek: ['α','β','γ','δ','ε','ζ','η','θ','λ','μ','π','ρ','σ','τ','φ','ω','Γ','Δ','Θ','Λ','Σ','Φ','Ψ','Ω'],
+  ops: ['±','×','÷','≤','≥','≠','≈','≡','∞','∑','∏','∫','√','∂','∇','∈','∉','⊂','∪','∩','→','⇒','⇔','⋯'],
+  eng: ['°C','°F','mm/yr','mpy','mV','V_CSE','MPa','bar','kPa','µm','Ω·cm','‰','N/mm²','Ø','kg/m³','m³/h','≤0.8','±5%']
+};
+
+const COMMANDS = [
+  { label: 'Chuyển hiển thị công thức: MathType ⇄ LaTeX', keys: 'mathtype latex cong thuc', kbd: 'Alt+M', run: toggleMathMode },
+  { label: 'Xuất Word (.docx) — Mở hộp thoại tùy chọn…', keys: 'xuat word docx bao cao', kbd: '', run: () => openModal('modalWord') },
+  { label: 'Xuất hàng loạt (nhiều tab / thư mục)…', keys: 'xuat hang loat batch', kbd: '', run: () => openModal('modalBatch') },
+  { label: 'Xuất PDF sạch (không dính đường dẫn file:///)', keys: 'xuat pdf in print', kbd: 'Ctrl+P', run: () => toast('Xuất PDF sạch qua Edge headless (mô phỏng)') },
+  { label: 'Chuyển giao diện: Sáng (Light)', keys: 'sang light theme', kbd: '', run: () => setTheme('light') },
+  { label: 'Chuyển giao diện: Giấy ấm (Sepia)', keys: 'giay am sepia doc diu mat', kbd: '', run: () => setTheme('sepia') },
+  { label: 'Chuyển giao diện: Tối (Dark)', keys: 'toi dark theme', kbd: '', run: () => setTheme('dark') },
+  { label: 'Chế độ xem: Soạn thảo', keys: 'soan thao edit', kbd: 'Ctrl+1', run: () => setView('edit') },
+  { label: 'Chế độ xem: Xem trước', keys: 'xem truoc preview', kbd: 'Ctrl+2', run: () => setView('preview') },
+  { label: 'Chế độ xem: Chia đôi', keys: 'chia doi split', kbd: 'Ctrl+3', run: () => setView('split') },
+  { label: 'Bật / Tắt chế độ Tập trung (Zen)', keys: 'zen tap trung', kbd: '', run: () => document.getElementById('app').classList.toggle('zen-mode') },
+  { label: 'Tìm & Thay thế', keys: 'tim thay the find replace', kbd: 'Ctrl+F', run: () => toggleFind(true) },
+  { label: 'Mở Bảng ký hiệu kỹ thuật (Ω)', keys: 'ky hieu omega don vi hy lap', kbd: '', run: () => document.getElementById('btnSym').click() },
+  { label: 'Mở Sửa lỗi trình bày / TCVN3 / VNI / MathType', keys: 'sua loi font tcvn3 vni mathtype', kbd: 'Ctrl+Shift+F', run: () => toast('Mở hộp thoại Sửa lỗi trình bày & font') }
+];
+
+let state = {
+  activeId: 'bb2',
+  view: 'preview',
+  theme: 'light',
+  accent: 'blue',
+  font: 'sans',
+  width: 'comfortable',
+  mathMode: 'mathtype',
+  sbTab: 'toc',
+  wrap: true,
+  sync: true,
+  zoom: 1.0,
+  tocCollapsed: new Set(),
+  tocAllCollapsed: false,
+  symTab: 'greek',
+  cmdIdx: 0,
+  lbScale: 1.0,
+  undo: [],
+  redo: [],
+  tasks: [true, false, false, false],
+  extraRows: []
+};
+
+const activeDoc = () => DOCS.find(d => d.id === state.activeId) || DOCS[0];
+
+function toast(msg) {
+  document.getElementById('stMsg').textContent = msg;
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+/* ---- TABS (with pin, drag reorder, right-click menu) ---- */
+let dragTabId = null;
+function renderTabs() {
+  const bar = document.getElementById('tabsBar');
+  const sorted = [...DOCS.filter(d => d.pinned), ...DOCS.filter(d => !d.pinned)];
+  bar.innerHTML = '';
+  sorted.forEach(doc => {
+    const el = document.createElement('div');
+    el.className = 'tab' + (doc.id === state.activeId ? ' active' : '') + (doc.pinned ? ' pinned' : '');
+    el.draggable = true;
+    el.title = doc.path + (doc.pinned ? ' (Đã ghim)' : '');
+    el.innerHTML = `
+      ${doc.pinned ? '<span class="tab-pin" title="Tab đã ghim">📌</span>' : ''}
+      ${doc.dirty ? '<span class="tab-dirty" title="Chưa lưu"></span>' : ''}
+      <span class="tab-title">${doc.pinned ? doc.name.replace(/\.md$/, '') : doc.name}</span>
+      ${doc.pinned ? '' : '<button class="tab-close" title="Đóng tab">×</button>'}
+    `;
+    el.onclick = e => {
+      if (e.target.classList.contains('tab-close')) { closeTab(doc.id); return; }
+      state.activeId = doc.id;
+      loadActiveDoc();
+    };
+    el.oncontextmenu = e => { e.preventDefault(); showTabCtx(e.clientX, e.clientY, doc); };
+    el.ondragstart = () => { dragTabId = doc.id; el.classList.add('dragging'); };
+    el.ondragend = () => { dragTabId = null; document.querySelectorAll('.tab').forEach(t => t.classList.remove('dragging', 'drop-target')); };
+    el.ondragover = e => { e.preventDefault(); if (dragTabId !== doc.id) el.classList.add('drop-target'); };
+    el.ondragleave = () => el.classList.remove('drop-target');
+    el.ondrop = e => {
+      e.preventDefault();
+      if (!dragTabId || dragTabId === doc.id) return;
+      const from = DOCS.findIndex(x => x.id === dragTabId);
+      const to = DOCS.findIndex(x => x.id === doc.id);
+      if (from >= 0 && to >= 0) {
+        const [item] = DOCS.splice(from, 1);
+        DOCS.splice(to, 0, item);
+        renderTabs();
+        toast('Đã sắp xếp lại thứ tự tab');
+      }
+    };
+    bar.appendChild(el);
+  });
+  const addBtn = document.createElement('button');
+  addBtn.className = 'tab-add';
+  addBtn.id = 'btnNewTab';
+  addBtn.title = 'Tab mới (Ctrl+N)';
+  addBtn.textContent = '+';
+  addBtn.onclick = () => {
+    const id = 'new-' + Date.now();
+    DOCS.push({ id, name: 'Tai-lieu-moi.md', path: 'Chưa lưu vào đĩa', pinned: false, dirty: true, text: '# Tài liệu mới\n\nBắt đầu soạn thảo…' });
+    state.activeId = id; loadActiveDoc(); toast('Đã mở tab mới');
+  };
+  bar.appendChild(addBtn);
+}
+
+function showTabCtx(x, y, doc) {
+  const m = document.getElementById('tabCtx');
+  m.innerHTML = `
+    <button class="ctx-item" data-a="pin">${doc.pinned ? 'Bỏ ghim tab' : 'Ghim tab lên đầu'}</button>
+    <button class="ctx-item" data-a="rename">Đổi tên tệp…</button>
+    <button class="ctx-item" data-a="reveal">Mở thư mục chứa tệp</button>
+    <button class="ctx-item" data-a="copy">Sao chép đường dẫn</button>
+    <div class="ctx-sep"></div>
+    <button class="ctx-item" data-a="close">Đóng tab này</button>
+    <button class="ctx-item" data-a="others">Đóng các tab khác</button>
+    <button class="ctx-item" data-a="right">Đóng các tab bên phải</button>
+  `;
+  m.style.left = Math.min(x, window.innerWidth - 205) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 230) + 'px';
+  m.classList.add('open');
+  m.onclick = e => {
+    const a = e.target.dataset.a;
+    if (!a) return;
+    m.classList.remove('open');
+    if (a === 'pin') { doc.pinned = !doc.pinned; renderTabs(); toast(doc.pinned ? 'Đã ghim tab' : 'Đã bỏ ghim tab'); }
+    else if (a === 'copy') { navigator.clipboard?.writeText(doc.path).catch(()=>{}); toast('Đã sao chép đường dẫn'); }
+    else if (a === 'reveal') toast('Mở File Explorer tại: ' + doc.path);
+    else if (a === 'rename') toast('Hộp thoại đổi tên tệp: ' + doc.name);
+    else if (a === 'close') closeTab(doc.id);
+    else toast('Đã thực hiện (bảo vệ an toàn tab chưa lưu)');
+  };
+}
+
+function closeTab(id) {
+  if (DOCS.length <= 1) { toast('Phải giữ lại ít nhất 1 tab'); return; }
+  const idx = DOCS.findIndex(d => d.id === id);
+  if (idx >= 0) {
+    if (DOCS[idx].dirty) toast('Đã cảnh báo: tệp chưa lưu (mô phỏng)');
+    DOCS.splice(idx, 1);
+    if (state.activeId === id) state.activeId = DOCS[Math.max(0, idx - 1)].id;
+    loadActiveDoc();
+  }
+}
+
+/* ---- PREVIEW RENDERER ---- */
+function svgDiagram() {
+  return `<svg viewBox="0 0 640 205" width="100%" style="max-width:600px;display:block;margin:0 auto">
+    <defs>
+      <linearGradient id="wall" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#94A3B8"/><stop offset="1" stop-color="#64748B"/></linearGradient>
+    </defs>
+    <rect x="30" y="16" width="580" height="175" rx="8" fill="none" stroke="var(--border-strong)" stroke-dasharray="4 3"/>
+    <text x="44" y="36" font-size="12" fill="var(--ink-3)" font-weight="600">Mặt cắt dọc thành ống thép API 5L X52 — Vị trí KP 12+400</text>
+    <!-- Pipe wall -->
+    <path d="M 60 66 L 235 66 Q 275 112 315 112 Q 355 112 395 66 L 580 66 L 580 148 L 60 148 Z" fill="url(#wall)" opacity="0.88"/>
+    <!-- Coating -->
+    <line x1="60" y1="64" x2="235" y2="64" stroke="#059669" stroke-width="4"/>
+    <line x1="395" y1="64" x2="580" y2="64" stroke="#059669" stroke-width="4"/>
+    <!-- Defect depth arrow -->
+    <line x1="315" y1="66" x2="315" y2="112" stroke="#DC2626" stroke-width="2" stroke-dasharray="3 2"/>
+    <circle cx="315" cy="66" r="3" fill="#DC2626"/><circle cx="315" cy="112" r="3" fill="#DC2626"/>
+    <text x="326" y="92" font-size="11.5" fill="#DC2626" font-weight="700">d = 5.3 mm (41.7% t)</text>
+    <!-- Remaining wall -->
+    <line x1="315" y1="112" x2="315" y2="148" stroke="#0F172A" stroke-width="2"/>
+    <text x="326" y="135" font-size="11.5" fill="#F8FAFC" font-weight="700">t_min = 7.4 mm</text>
+    <!-- Length L -->
+    <line x1="235" y1="53" x2="395" y2="53" stroke="var(--accent)" stroke-width="2"/>
+    <text x="290" y="47" font-size="11.5" fill="var(--accent-text)" font-weight="700">L = 140 mm</text>
+    <!-- Nominal thickness -->
+    <line x1="110" y1="66" x2="110" y2="148" stroke="#F8FAFC" stroke-width="1.6"/>
+    <text x="118" y="112" font-size="11.5" fill="#F8FAFC" font-weight="600">t₀ = 12.7 mm</text>
+    <text x="64" y="176" font-size="11" fill="var(--ink-3)">Lớp bọc bảo vệ FBE (xanh lá) · Khu vực khuyết tật hố ăn mòn ngoài tại KP 12+400</text>
+  </svg>`;
+}
+
+const RAD_SVG = '<svg viewBox="0 0 12 40" preserveAspectRatio="none"><polyline points="0,24 3,22 6.5,38 11.5,0.7 12,0.7" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>';
+
+function mathBlockHtml(id, renderedHtml, rawLatex) {
+  return `<div class="math-card" id="${id}">
+    <div class="math-tools">
+      <button class="math-chip" onclick="toggleOneMath('${id}', this)">LaTeX</button>
+      <button class="math-chip" onclick="navigator.clipboard?.writeText(decodeURIComponent('${encodeURIComponent(rawLatex)}')).catch(()=>{});toast('Đã sao chép mã LaTeX')">Sao chép</button>
+    </div>
+    <div class="math-rendered">${renderedHtml}</div>
+    <div class="math-raw">${rawLatex}</div>
+  </div>`;
+}
+
+function inlineMath(html, raw) {
+  return `<span class="mt-inline-view">${html}</span><span class="mt-inline-raw">${raw}</span>`;
+}
+
+function renderPaper() {
+  const doc = activeDoc();
+  const paper = document.getElementById('paper');
+  if (doc.id === 'bb2') {
+    const taskRows = [
+      'Đối chiếu dữ liệu đo dày siêu âm (UT) năm 2026',
+      'Xác minh tiềm năng bảo vệ catốt tại KP 12+400 (-850 mV CSE)',
+      'Xuất báo cáo DOCX chuẩn A4 (có mục lục tự động & số trang)',
+      'Gửi bản PDF sạch (không dính đường dẫn file:///) cho tổ giám sát'
+    ].map((t, i) => `
+      <li class="task-item ${state.tasks[i] ? 'done' : ''}">
+        <input type="checkbox" ${state.tasks[i] ? 'checked' : ''} onchange="toggleTask(${i}, this.checked)">
+        <span>${t}</span>
+      </li>`).join('');
+
+    const extraRowsHtml = state.extraRows.map((r, i) => `
+      <tr>
+        <td class="num-col">${5 + i}</td>
+        <td>KP ${14 + i}+200</td>
+        <td>Khuyết tật mới (thêm nhanh)</td>
+        <td class="num-col">9.8</td>
+        <td class="num-col">0.12</td>
+        <td>Theo dõi định kỳ</td>
+      </tr>`).join('');
+
+    paper.innerHTML = `
+      <h1 data-toc="1">Báo cáo Đánh giá Ăn mòn &amp; Toàn vẹn Đường ống BB2</h1>
+      <p>Tài liệu minh họa trực quan các nâng cấp của <strong>Markdown Tabs v0.8.0</strong>. Chi phí bảo trì dự kiến: <strong>$0,777/m</strong> và ngân sách giám sát <strong>$8,5/tháng</strong> (các dấu <code>$</code> tiền tệ được bảo vệ an toàn trên Xem trước, HTML và PDF).</p>
+
+      <div class="callout callout-important">
+        <div class="callout-title">◆ QUAN TRỌNG · Callout đồng bộ Xem trước / HTML / DOCX</div>
+        <p>Bấm nút <strong>MathType</strong> trên thanh công cụ (hoặc thanh trạng thái) để chuyển tức thì giữa hiển thị công thức <strong>chuẩn MathType</strong> và mã nguồn <strong>LaTeX</strong>. Rê chuột vào từng công thức để xem hoặc sao chép riêng lẻ.</p>
+      </div>
+
+      <h2 data-toc="2">1. Tính toán tốc độ ăn mòn &amp; áp suất phá hủy</h2>
+      <p>Công thức trong dòng hiển thị cân đối đường cơ sở: ${inlineMath(
+        '<span class="mt mt-inline"><i>C</i><sub>R</sub><span class="op">=</span><span class="mt-frac"><span class="num">365 · (<i>t</i><sub>0</sub> − <i>t</i><sub>m</sub>)</span><span class="den">Δ<i>d</i></span></span></span>',
+        '$C_R = \\frac{365 \\cdot (t_0 - t_m)}{\\Delta d}$'
+      )} (mm/yr), không làm lệch giãn dòng văn bản.</p>
+
+      <h3 data-toc="3">1.1. Công thức đa dòng chuẩn MathType (căn dấu =)</h3>
+      ${mathBlockHtml('m1', `
+        <div class="mt-aligned">
+          <div class="lhs"><i>M</i>(<i>d</i>, <i>L</i>)</div><div class="eq">=</div>
+          <div class="rhs"><span class="mt"><span class="mt-sqrt"><span class="mt-rad">${RAD_SVG}</span><span class="mt-rad-body">1 + 0.6275<span class="mt-frac"><span class="num"><i>L</i><sup>2</sup></span><span class="den"><i>D</i> · <i>t</i></span></span> − 0.003375<span class="mt-frac"><span class="num"><i>L</i><sup>4</sup></span><span class="den">(<i>D</i> · <i>t</i>)<sup>2</sup></span></span></span></span></span></div>
+          <div class="lhs"><i>P</i><sub>f</sub></div><div class="eq">=</div>
+          <div class="rhs"><span class="mt"><span class="mt-frac"><span class="num">2 · <i>S</i><sub>flow</sub> · <i>t</i></span><span class="den"><i>D</i></span></span> · <span class="mt-frac"><span class="num">1 − <span class="mt-frac"><span class="num">2</span><span class="den">3</span></span>(<i>d</i>/<i>t</i>)</span><span class="den">1 − <span class="mt-frac"><span class="num">2</span><span class="den">3</span></span>(<i>d</i>/<i>tM</i>)</span></span></span></div>
+        </div>`,
+        `$$\\begin{aligned}\nM(d, L) &= \\sqrt{1 + 0.6275\\frac{L^2}{Dt} - 0.003375\\frac{L^4}{(Dt)^2}} \\\\\nP_f &= \\frac{2 S_{\\text{flow}} t}{D} \\cdot \\frac{1 - \\frac{2}{3}(d/t)}{1 - \\frac{2}{3}(d/tM)}\n\\end{aligned}$$`
+      )}
+
+      <h3 data-toc="3">1.2. Tổng tích lũy Σ, căn bậc n, tích phân &amp; hệ phương trình</h3>
+      ${mathBlockHtml('m2', `
+        <div class="mt" style="gap:10px;flex-wrap:wrap;justify-content:center">
+          <span><i>D</i><sub>cum</sub><span class="op">=</span></span>
+          <span class="mt-big"><span class="lim"><i>N</i></span><span class="sym">∑</span><span class="lim"><i>i</i>=1</span></span>
+          <span><span class="mt-frac"><span class="num"><i>c</i><sub>i</sub></span><span class="den"><i>t</i><sub>0</sub></span></span></span>
+          <span class="op">+</span>
+          <span class="mt-big"><span class="lim"><i>T</i></span><span class="sym">∫</span><span class="lim">0</span></span>
+          <span><span class="mt-sqrt"><span class="mt-rad-n"><i>n</i></span><span class="mt-rad">${RAD_SVG}</span><span class="mt-rad-body"><i>k</i> · <i>e</i><sup>−<i>E</i><sub>a</sub>/<i>RT</i></sup></span></span><i>dt</i></span>
+        </div>`,
+        `$$D_{\\text{cum}} = \\sum_{i=1}^{N} \\frac{c_i}{t_0} + \\int_{0}^{T} \\sqrt[n]{k \\cdot e^{-E_a / RT}}\\,dt$$`
+      )}
+
+      ${mathBlockHtml('m3', `
+        <div class="mt" style="gap:24px;flex-wrap:wrap;justify-content:center">
+          <div class="mt-cases"><span><i>S</i>(<i>t</i>) =</span><span class="mt-brace">{</span>
+            <div class="mt-cases-rows">
+              <span>An toàn, &nbsp;khi <i>P</i><sub>f</sub> ≥ 1.25 · <i>MAOP</i></span>
+              <span>Theo dõi, &nbsp;khi 1.00 ≤ <i>P</i><sub>f</sub>/<i>MAOP</i> &lt; 1.25</span>
+              <span>Giảm áp, &nbsp;khi <i>P</i><sub>f</sub> &lt; <i>MAOP</i></span>
+            </div>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:6px">
+            <span><b>A</b> =</span>
+            <div class="mt-matrix"><div class="mt-matrix-grid"><span><i>σ</i><sub>xx</sub></span><span><i>τ</i><sub>xy</sub></span><span><i>τ</i><sub>yx</sub></span><span><i>σ</i><sub>yy</sub></span></div></div>
+          </div>
+        </div>`,
+        `$$S(t) = \\begin{cases} \\text{An toàn}, & P_f \\ge 1.25\\,MAOP \\\\ \\text{Theo dõi}, & 1.00 \\le P_f/MAOP < 1.25 \\\\ \\text{Giảm áp}, & P_f < MAOP \\end{cases} \\quad \\mathbf{A} = \\begin{pmatrix} \\sigma_{xx} & \\tau_{xy} \\\\ \\tau_{yx} & \\sigma_{yy} \\end{pmatrix}$$`
+      )}
+
+      <h2 data-toc="2">2. Kết quả kiểm tra tuyến ống</h2>
+      <div class="tbl-wrap">
+        <div class="tbl-toolbar">
+          <span>Bảng 1 — Tổng hợp điểm ăn mòn (co giãn 100% bề rộng khung xem)</span>
+          <div class="btns">
+            <button class="code-btn" onclick="addTableRow()">+ Thêm hàng</button>
+            <button class="code-btn" onclick="removeTableRow()">− Xóa hàng</button>
+            <button class="code-btn" onclick="toast('Đã căn chỉnh đẹp dấu | trong mã Markdown')">Căn bảng</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th class="num-col">STT</th><th>Vị trí</th><th>Mô tả khuyết tật</th><th class="num-col">t còn lại (mm)</th><th class="num-col">C<sub>R</sub> (mm/yr)</th><th>Kiến nghị</th></tr></thead>
+          <tbody>
+            <tr><td class="num-col">1</td><td>KP 04+120</td><td>Ăn mòn đều mặt ngoài, lớp bọc phồng nhẹ</td><td class="num-col">11.2</td><td class="num-col">0.08</td><td>Giám sát định kỳ 24 tháng</td></tr>
+            <tr><td class="num-col">2</td><td>KP 08+150</td><td>Bong sơn tại hố van, rỉ bề mặt cục bộ</td><td class="num-col">10.6</td><td class="num-col">0.14</td><td>Sơn dặm lại vùng hư hỏng</td></tr>
+            <tr><td class="num-col">3</td><td>KP 12+400</td><td>Hố ăn mòn cục bộ sâu 41.7% t₀ (L = 140 mm)</td><td class="num-col"><strong>7.4</strong></td><td class="num-col"><strong>0.31</strong></td><td>Xác minh UT &amp; bọc composite</td></tr>
+            <tr><td class="num-col">4</td><td>KP 13+900</td><td>Vết lõm nhẹ kèm xước cơ khí</td><td class="num-col">11.9</td><td class="num-col">0.05</td><td>Ghi nhận hồ sơ toàn vẹn</td></tr>
+            ${extraRowsHtml}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 data-toc="2">3. Sơ đồ mặt cắt hố ăn mòn (bấm để phóng to)</h2>
+      <div class="fig-card" onclick="openLightbox()">
+        ${svgDiagram()}
+        <div class="fig-caption">Hình 1 — Mặt cắt dọc hố ăn mòn ngoài tại KP 12+400 (bấm vào ảnh để mở Lightbox phóng to/thu nhỏ)</div>
+      </div>
+
+      <div class="callout callout-warning">
+        <div class="callout-title">▲ CẢNH BÁO · Vị trí ưu tiên xử lý</div>
+        <p>Tại <strong>KP 12+400</strong>, chiều dày còn lại ${inlineMath('<span class="mt mt-inline"><i>t</i><sub>min</sub> = 7.4</span>','$t_{min}=7.4$')} mm gần ngưỡng tối thiểu ${inlineMath('<span class="mt mt-inline"><i>t</i><sub>req</sub> = 6.8</span>','$t_{req}=6.8$')} mm. Cần kiểm tra UT xác nhận trong quý tới.</p>
+      </div>
+
+      <div class="callout callout-tip">
+        <div class="callout-title">✓ MẸO</div>
+        <p>Dùng <code class="inline">Win+Shift+S</code> chụp màn hình rồi nhấn <code class="inline">Ctrl+V</code> trong khung Soạn thảo — ảnh sẽ tự động lưu vào <code class="inline">assets/</code> và chèn ngay vào tài liệu.</p>
+      </div>
+
+      <h2 data-toc="2">4. Mã Python tính áp suất an toàn (tô màu cú pháp)</h2>
+      <div class="code-card" id="code1">
+        <div class="code-head">
+          <span class="code-lang">python</span>
+          <div class="code-actions">
+            <button class="code-btn" onclick="toggleCodeWrap('code1', this)">Ngắt dòng: Tắt</button>
+            <button class="code-btn" onclick="toast('Đã sao chép khối mã Python')">Sao chép</button>
+          </div>
+        </div>
+        <pre class="code-body"><span class="syn-kw">import</span> math
+
+<span class="syn-kw">def</span> <span class="syn-fn">asme_b31g_failure_pressure</span>(D: float, t: float, d: float, L: float, smys: float) -> float:
+    <span class="syn-cmt"># Tinh he so phinh Bulging M va ap suat pha huy P_f (MPa)</span>
+    s_flow = smys + <span class="syn-num">69.0</span>
+    z = (L ** <span class="syn-num">2</span>) / (D * t)
+    M = math.sqrt(<span class="syn-num">1</span> + <span class="syn-num">0.6275</span> * z - <span class="syn-num">0.003375</span> * (z ** <span class="syn-num">2</span>)) <span class="syn-kw">if</span> z &lt;= <span class="syn-num">50</span> <span class="syn-kw">else</span> <span class="syn-num">0.032</span> * z + <span class="syn-num">3.3</span>
+    ratio = d / t
+    <span class="syn-kw">return</span> (<span class="syn-num">2</span> * s_flow * t / D) * ((<span class="syn-num">1</span> - <span class="syn-num">0.85</span> * ratio) / (<span class="syn-num">1</span> - <span class="syn-num">0.85</span> * ratio / M))</pre>
+      </div>
+
+      <h2 data-toc="2">5. Danh mục công việc tiếp theo (tick trực tiếp được)</h2>
+      <ul>${taskRows}</ul>
+    `;
+  } else {
+    // Simple dynamic renderer for secondary tabs
+    const lines = doc.text.split('\n');
+    let out = '';
+    for (const l of lines) {
+      if (l.startsWith('# ')) out += `<h1 data-toc="1">${esc(l.slice(2))}</h1>`;
+      else if (l.startsWith('## ')) out += `<h2 data-toc="2">${esc(l.slice(3))}</h2>`;
+      else if (l.startsWith('> [!TIP]')) out += `<div class="callout callout-tip"><div class="callout-title">✓ MẸO</div><p>`;
+      else if (l.startsWith('> [!NOTE]')) out += `<div class="callout callout-note"><div class="callout-title">ℹ GHI CHÚ</div><p>`;
+      else if (l.startsWith('> ')) out += `${esc(l.slice(2))}</p></div>`;
+      else if (l.startsWith('- [x] ')) out += `<li class="task-item done"><input type="checkbox" checked><span>${esc(l.slice(6))}</span></li>`;
+      else if (l.startsWith('- [ ] ')) out += `<li class="task-item"><input type="checkbox"><span>${esc(l.slice(6))}</span></li>`;
+      else if (l.startsWith('- ')) out += `<li>${esc(l.slice(2))}</li>`;
+      else if (l.trim()) out += `<p>${esc(l).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\$(.+?)\$/g, (_,m) => inlineMath(`<span class="mt mt-inline"><i>${m}</i></span>`, '$'+m+'$'))}</p>`;
+    }
+    paper.innerHTML = out;
+  }
+  renderSidebar();
+  updateActiveToc();
+}
+
+function esc(s) { return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function toggleTask(i, checked) {
+  state.tasks[i] = checked;
+  activeDoc().dirty = true;
+  renderTabs(); updateStatus(); renderPaper();
+  toast(checked ? 'Đã đánh dấu hoàn thành (đồng bộ Markdown)' : 'Đã bỏ đánh dấu');
+}
+function addTableRow() { state.extraRows.push(1); renderPaper(); toast('Đã thêm 1 hàng vào bảng'); }
+function removeTableRow() { if (state.extraRows.length) { state.extraRows.pop(); renderPaper(); toast('Đã xóa hàng cuối'); } }
+function toggleCodeWrap(id, btn) {
+  const el = document.getElementById(id);
+  const w = el.classList.toggle('wrap');
+  btn.textContent = 'Ngắt dòng: ' + (w ? 'Bật' : 'Tắt');
+}
+function toggleOneMath(id, btn) {
+  const card = document.getElementById(id);
+  if (state.mathMode === 'latex') {
+    const f = card.classList.toggle('force-mt');
+    btn.textContent = f ? 'LaTeX' : 'MathType';
+  } else {
+    const l = card.classList.toggle('show-latex');
+    btn.textContent = l ? 'MathType' : 'LaTeX';
+  }
+}
+
+/* ---- SIDEBAR: TOC (auto-highlight + collapsible) & FOLDER TREE + SEARCH ---- */
+function renderSidebar() {
+  const body = document.getElementById('sbBody');
+  const q = document.getElementById('sbSearch').value.trim().toLowerCase();
+  document.getElementById('sbSearch').placeholder = state.sbTab === 'toc' ? 'Lọc tiêu đề…' : 'Tìm chữ xuyên cả thư mục…';
+  document.getElementById('tocActions').style.display = state.sbTab === 'toc' ? 'flex' : 'none';
+  body.innerHTML = '';
+
+  if (state.sbTab === 'toc') {
+    const hs = [...document.querySelectorAll('#paper [data-toc]')];
+    let hideLevel = 99;
+    hs.forEach((h, idx) => {
+      const lvl = parseInt(h.dataset.toc, 10);
+      const txt = h.textContent.trim();
+      if (lvl <= hideLevel) hideLevel = 99;
+      if (q && !txt.toLowerCase().includes(q)) return;
+      const hasChild = hs[idx + 1] && parseInt(hs[idx + 1].dataset.toc, 10) > lvl;
+      const isCollapsed = state.tocCollapsed.has(idx);
+      const item = document.createElement('div');
+      item.className = `toc-item lvl-${lvl}` + (lvl > hideLevel ? ' collapsed-child' : '');
+      item.dataset.hidx = idx;
+      item.style.paddingLeft = (8 + (lvl - 1) * 14) + 'px';
+      item.innerHTML = `${hasChild ? `<span class="toc-chev" data-chev="${idx}">${isCollapsed ? '▸' : '▾'}</span>` : '<span style="width:14px"></span>'}<span class="toc-label">${esc(txt)}</span>`;
+      item.onclick = e => {
+        if (e.target.dataset.chev !== undefined) {
+          if (state.tocCollapsed.has(idx)) state.tocCollapsed.delete(idx); else state.tocCollapsed.add(idx);
+          renderSidebar();
+          return;
+        }
+        h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      body.appendChild(item);
+      if (isCollapsed && lvl < hideLevel) hideLevel = lvl;
+    });
+  } else {
+    if (q) {
+      const hits = [];
+      const walk = nodes => nodes.forEach(n => {
+        if (n.type === 'folder') walk(n.children);
+        else if (n.name.toLowerCase().includes(q) || n.line.toLowerCase().includes(q)) hits.push(n);
+      });
+      walk(FOLDER_TREE);
+      body.innerHTML = `<div class="tree-section">Kết quả xuyên thư mục (${hits.length})</div>`;
+      if (!hits.length) body.innerHTML += '<div style="padding:8px;font-size:12px;color:var(--ink-3)">Không tìm thấy kết quả phù hợp.</div>';
+      hits.forEach(h => {
+        const div = document.createElement('div');
+        div.className = 'search-hit';
+        div.innerHTML = `<div class="search-hit-file">📄 ${h.name}</div><div class="search-hit-line">${h.line}</div>`;
+        div.onclick = () => { state.activeId = h.id; loadActiveDoc(); toast('Đã nhảy tới ' + h.name); };
+        body.appendChild(div);
+      });
+      return;
+    }
+    const sec = document.createElement('div');
+    sec.className = 'tree-section';
+    sec.innerHTML = `<span>Cây thư mục</span><button class="sb-mini" onclick="toast('Tạo tệp .md mới trong thư mục')" title="Tạo tệp mới">+</button>`;
+    body.appendChild(sec);
+    const draw = (nodes, depth) => nodes.forEach(n => {
+      const row = document.createElement('div');
+      row.className = 'tree-row' + (n.type === 'file' && n.id === state.activeId ? ' active' : '');
+      row.style.paddingLeft = (8 + depth * 14) + 'px';
+      if (n.type === 'folder') {
+        row.innerHTML = `<span>${n.open ? '▾ 📂' : '▸ 📁'} ${n.name}</span>`;
+        row.onclick = () => { n.open = !n.open; renderSidebar(); };
+        body.appendChild(row);
+        if (n.open) draw(n.children, depth + 1);
+      } else {
+        row.innerHTML = `<span>📄 ${n.name}</span>`;
+        row.onclick = () => { state.activeId = n.id; loadActiveDoc(); };
+        body.appendChild(row);
+      }
+    });
+    draw(FOLDER_TREE, 0);
+  }
+}
+
+function updateActiveToc() {
+  if (state.sbTab !== 'toc') return;
+  const pane = document.getElementById('previewPane');
+  const hs = [...document.querySelectorAll('#paper [data-toc]')];
+  let best = 0;
+  hs.forEach((h, i) => { if (h.offsetTop - pane.scrollTop <= 90) best = i; });
+  document.querySelectorAll('.toc-item').forEach(el => el.classList.toggle('active', Number(el.dataset.hidx) === best));
+}
+
+/* ---- EDITOR ---- */
+function updateGutter() {
+  const ta = document.getElementById('editor');
+  const lines = ta.value.split('\n').length;
+  const cur = ta.value.slice(0, ta.selectionStart).split('\n').length;
+  const col = ta.selectionStart - ta.value.lastIndexOf('\n', ta.selectionStart - 1);
+  document.getElementById('gutter').innerHTML = Array.from({length: lines}, (_, i) =>
+    `<div class="gutter-line${i+1===cur?' cur':''}">${i+1}</div>`).join('');
+  const words = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0;
+  document.getElementById('stMeta').textContent = `UTF-8 | Dòng ${cur}, Cột ${col} | ${words} từ`;
+}
+
+function applyInsert(snippet) {
+  const doc = activeDoc();
+  state.undo.push(doc.text);
+  state.redo = [];
+  if (state.view === 'preview') setView('split');
+  const ta = document.getElementById('editor');
+  const s = ta.selectionStart ?? ta.value.length;
+  const e = ta.selectionEnd ?? s;
+  ta.value = ta.value.slice(0, s) + snippet + ta.value.slice(e);
+  doc.text = ta.value;
+  doc.dirty = true;
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = s + snippet.length;
+  updateGutter(); updateUndoBtns(); renderTabs(); updateStatus();
+  toast('Đã chèn nội dung (Ctrl+Z để hoàn tác)');
+}
+
+function updateUndoBtns() {
+  document.getElementById('btnUndo').disabled = state.undo.length === 0;
+  document.getElementById('btnRedo').disabled = state.redo.length === 0;
+}
+
+function saveActive() {
+  const d = activeDoc(); d.dirty = false; renderTabs(); updateStatus();
+  toast('Đã lưu: ' + d.name);
+}
+
+function updateStatus() {
+  const d = activeDoc();
+  const dot = document.getElementById('stDirty');
+  dot.textContent = d.dirty ? '● Chưa lưu' : '● Đã lưu';
+  dot.classList.toggle('dirty', d.dirty);
+  document.getElementById('stFile').textContent = d.name;
+}
+
+function loadActiveDoc() {
+  const d = activeDoc();
+  document.getElementById('editor').value = d.text;
+  renderTabs(); renderPaper(); updateGutter(); updateStatus();
+}
+
+/* ---- VIEW / THEME / MATH TOGGLE ---- */
+function setView(v) {
+  state.view = v;
+  document.querySelectorAll('.seg [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  document.getElementById('editorPane').classList.toggle('visible', v === 'edit' || v === 'split');
+  document.getElementById('previewPane').classList.toggle('visible', v === 'preview' || v === 'split');
+  document.getElementById('rzSplit').style.display = v === 'split' ? 'block' : 'none';
+}
+
+function setTheme(t) {
+  state.theme = t;
+  document.documentElement.dataset.theme = t;
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('active', b.dataset.setTheme === t));
+  document.getElementById('btnThemeQuick').textContent = t === 'light' ? '☀' : t === 'sepia' ? '📜' : '🌙';
+}
+
+function toggleMathMode() {
+  state.mathMode = state.mathMode === 'mathtype' ? 'latex' : 'mathtype';
+  document.documentElement.dataset.math = state.mathMode;
+  document.querySelectorAll('.math-card').forEach(c => c.classList.remove('show-latex', 'force-mt'));
+  const lbl = state.mathMode === 'mathtype' ? 'MathType' : 'LaTeX';
+  const btn = document.getElementById('btnMathMode');
+  btn.textContent = lbl;
+  btn.classList.toggle('is-latex', state.mathMode === 'latex');
+  document.getElementById('stMath').textContent = lbl;
+  toast('Chế độ công thức: ' + (state.mathMode === 'mathtype' ? 'Chuẩn MathType (hiển thị đẹp)' : 'Mã nguồn LaTeX gốc'));
+}
+
+function setZoom(z) {
+  state.zoom = Math.max(0.7, Math.min(1.6, Math.round(z * 10) / 10));
+  document.getElementById('paper').style.fontSize = (state.zoom * 100) + '%';
+  document.getElementById('editor').style.fontSize = (13 * state.zoom) + 'px';
+  document.getElementById('stZoomVal').textContent = Math.round(state.zoom * 100) + '%';
+}
+
+/* ---- MODALS / POPOVERS ---- */
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function toggleFind(force) {
+  const f = document.getElementById('findBar');
+  const open = typeof force === 'boolean' ? force : !f.classList.contains('open');
+  f.classList.toggle('open', open);
+  document.getElementById('btnFind').classList.toggle('active', open);
+  if (open) document.getElementById('findInput').focus();
+}
+function findJump(dir) {
+  const q = document.getElementById('findInput').value.trim();
+  if (!q) return;
+  document.getElementById('findCount').textContent = dir > 0 ? '2/5' : '1/5';
+  toast('Đã nhảy kết quả tìm kiếm: ' + q);
+}
+
+const MATH_TPLS = [
+  ['Phân số a/b', '$\\frac{a}{b}$', '<span class="mt-frac"><span class="num"><i>a</i></span><span class="den"><i>b</i></span></span>'],
+  ['Căn bậc n', '$\\sqrt[n]{x}$', '<span class="mt-sqrt"><span class="mt-rad-n"><i>n</i></span><span class="mt-rad">√</span><span class="mt-rad-body"><i>x</i></span></span>'],
+  ['Lũy thừa & chỉ số', '$x_{i}^{2}$', '<i>x</i><sub>i</sub><sup>2</sup>'],
+  ['Tổng Σ', '$$\\sum_{i=1}^{N} a_i$$', '∑<sub>i=1</sub><sup>N</sup> <i>a</i><sub>i</sub>'],
+  ['Tích phân ∫', '$$\\int_{a}^{b} f(x)\\,dx$$', '∫<sub>a</sub><sup>b</sup> <i>f</i>(<i>x</i>)d<i>x</i>'],
+  ['Đa dòng (aligned)', '$$\\begin{aligned}\ny &= a + b \\\\\n&= c\n\\end{aligned}$$', '<i>y</i> = <i>a</i> + <i>b</i><br>= <i>c</i>'],
+  ['Hệ PT (cases)', '$$\\begin{cases} x+y=1 \\\\ x-y=0 \\end{cases}$$', '{ <i>x</i>+<i>y</i>=1'],
+  ['Ma trận 2×2', '$$\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}$$', '(<i>a b</i>; <i>c d</i>)']
+];
+
+function openMathMenu(btn) {
+  const pop = document.getElementById('popMath');
+  const grid = document.getElementById('mathTplGrid');
+  document.getElementById('popSym').classList.remove('open');
+  document.getElementById('popDisplay').classList.remove('open');
+  grid.innerHTML = '';
+  MATH_TPLS.forEach(([name, tpl, prev]) => {
+    const b = document.createElement('button');
+    b.className = 'sym-cell';
+    b.style.cssText = 'height:auto;padding:7px 8px;display:flex;flex-direction:column;gap:3px;text-align:center';
+    b.innerHTML = `<span style="font-family:var(--font-math);font-size:13.5px;line-height:1.15">${prev}</span><span style="font-size:10.5px;color:var(--ink-3)">${name}</span>`;
+    b.onclick = () => { applyInsert(tpl); pop.classList.remove('open'); };
+    grid.appendChild(b);
+  });
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.min(r.left, window.innerWidth - 340) + 'px';
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.classList.toggle('open');
+}
+
+function openSymPopover(btn, tab) {
+  const pop = document.getElementById('popSym');
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.min(r.left, window.innerWidth - 320) + 'px';
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.classList.add('open');
+  state.symTab = tab || state.symTab;
+  renderSymGrid();
+}
+
+function renderSymGrid() {
+  document.querySelectorAll('.pop-tab').forEach(b => b.classList.toggle('active', b.dataset.symTab === state.symTab));
+  const grid = document.getElementById('symGrid');
+  grid.innerHTML = '';
+  SYMBOLS[state.symTab].forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'sym-cell';
+    b.textContent = s;
+    b.onclick = () => { applyInsert(s); document.getElementById('popSym').classList.remove('open'); };
+    grid.appendChild(b);
+  });
+}
+
+/* Command Palette */
+function openCmd() {
+  openModal('modalCmd');
+  const inp = document.getElementById('cmdInput');
+  inp.value = ''; state.cmdIdx = 0; renderCmdList();
+  setTimeout(() => inp.focus(), 20);
+}
+function filteredCmds() {
+  const q = document.getElementById('cmdInput').value.trim().toLowerCase();
+  if (q.startsWith('@')) {
+    const hq = q.slice(1);
+    return [...document.querySelectorAll('#paper [data-toc]')].map(h => ({
+      label: 'Tiêu đề: ' + h.textContent.trim(), kbd: 'H' + h.dataset.toc,
+      run: () => h.scrollIntoView({ behavior: 'smooth' })
+    })).filter(x => x.label.toLowerCase().includes(hq));
+  }
+  if (q.startsWith(':')) {
+    const ln = parseInt(q.slice(1), 10) || 1;
+    return [{ label: `Nhảy tới dòng ${ln}`, kbd: 'Enter', run: () => { setView('split'); toast(`Đã nhảy tới dòng ${ln}`); } }];
+  }
+  return COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q) || c.keys.includes(q));
+}
+function renderCmdList() {
+  const list = document.getElementById('cmdList');
+  const items = filteredCmds();
+  state.cmdIdx = Math.min(state.cmdIdx, Math.max(0, items.length - 1));
+  list.innerHTML = '';
+  items.forEach((it, i) => {
+    const d = document.createElement('div');
+    d.className = 'cmd-item' + (i === state.cmdIdx ? ' selected' : '');
+    d.innerHTML = `<span>${it.label}</span>${it.kbd ? `<span class="cmd-kbd">${it.kbd}</span>` : ''}`;
+    d.onclick = () => { closeModal('modalCmd'); it.run(); };
+    list.appendChild(d);
+  });
+}
+
+/* Lightbox */
+function openLightbox() {
+  state.lbScale = 1.0;
+  document.getElementById('lbContent').innerHTML = svgDiagram().replace('max-width:600px', 'width:760px');
+  document.getElementById('lbScale').textContent = '100%';
+  document.getElementById('lightbox').classList.add('open');
+}
+function lbZoom(delta) {
+  state.lbScale = Math.max(0.6, Math.min(2.4, state.lbScale + delta));
+  document.getElementById('lbContent').firstElementChild.style.transform = `scale(${state.lbScale})`;
+  document.getElementById('lbContent').firstElementChild.style.transformOrigin = 'top left';
+  document.getElementById('lbScale').textContent = Math.round(state.lbScale * 100) + '%';
+}
+function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+
+function runBatchDemo() {
+  const bar = document.getElementById('batchBar');
+  const st = document.getElementById('batchStatus');
+  bar.style.width = '0%';
+  let p = 0;
+  const t = setInterval(() => {
+    p += 25; bar.style.width = p + '%';
+    st.textContent = p < 100 ? `Đang xuất ${Math.ceil(p/25)}/4 tệp…` : 'Hoàn tất: 4/4 tệp thành công vào exports/ (mô phỏng).';
+    if (p >= 100) { clearInterval(t); toast('Xuất hàng loạt thành công!'); }
+  }, 280);
+}
+
+/* ---- WIRE EVENTS ---- */
+document.getElementById('btnSidebar').onclick = () => document.getElementById('sidebar').classList.toggle('hidden');
+document.getElementById('btnCmd').onclick = openCmd;
+document.getElementById('btnFind').onclick = () => toggleFind();
+document.getElementById('btnZen').onclick = () => document.getElementById('app').classList.toggle('zen-mode');
+document.getElementById('btnMathMode').onclick = toggleMathMode;
+document.getElementById('stMath').onclick = toggleMathMode;
+document.getElementById('btnThemeQuick').onclick = () => setTheme(state.theme === 'light' ? 'sepia' : state.theme === 'sepia' ? 'dark' : 'light');
+document.getElementById('btnDisplay').onclick = e => {
+  e.stopPropagation();
+  document.getElementById('popDisplay').classList.toggle('open');
+  document.getElementById('popSym').classList.remove('open');
+};
+document.getElementById('btnSym').onclick = e => {
+  e.stopPropagation();
+  document.getElementById('popDisplay').classList.remove('open');
+  openSymPopover(e.currentTarget, state.symTab);
+};
+document.querySelectorAll('.pop-tab').forEach(b => b.onclick = () => { state.symTab = b.dataset.symTab; renderSymGrid(); });
+document.querySelectorAll('.seg [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+document.querySelectorAll('[data-set-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.setTheme));
+document.querySelectorAll('[data-set-accent]').forEach(b => b.onclick = () => {
+  state.accent = b.dataset.setAccent;
+  document.documentElement.dataset.accent = state.accent;
+  document.querySelectorAll('[data-set-accent]').forEach(s => s.classList.toggle('active', s === b));
+});
+document.querySelectorAll('[data-set-width]').forEach(b => b.onclick = () => {
+  state.width = b.dataset.setWidth;
+  document.documentElement.dataset.width = state.width;
+  document.querySelectorAll('[data-set-width]').forEach(s => s.classList.toggle('active', s === b));
+});
+document.getElementById('selFont').onchange = e => { document.documentElement.dataset.font = e.target.value; };
+document.querySelectorAll('.sb-tab').forEach(b => b.onclick = () => {
+  state.sbTab = b.dataset.sb;
+  document.querySelectorAll('.sb-tab').forEach(x => x.classList.toggle('active', x === b));
+  document.getElementById('sbSearch').value = '';
+  renderSidebar();
+});
+document.getElementById('btnTocCollapse').onclick = () => {
+  const hs = [...document.querySelectorAll('#paper [data-toc]')];
+  state.tocAllCollapsed = !state.tocAllCollapsed;
+  state.tocCollapsed.clear();
+  if (state.tocAllCollapsed) hs.forEach((h, i) => { if (h.dataset.toc === '2') state.tocCollapsed.add(i); });
+  renderSidebar();
+};
+document.getElementById('sbSearch').oninput = renderSidebar;
+document.getElementById('previewPane').onscroll = updateActiveToc;
+document.getElementById('editor').oninput = e => {
+  activeDoc().text = e.target.value; activeDoc().dirty = true;
+  updateGutter(); renderTabs(); updateStatus();
+};
+document.getElementById('editor').onkeyup = updateGutter;
+document.getElementById('editor').onclick = updateGutter;
+document.getElementById('editor').onscroll = () => {
+  document.getElementById('gutter').scrollTop = document.getElementById('editor').scrollTop;
+};
+document.getElementById('btnUndo').onclick = () => {
+  if (!state.undo.length) return;
+  const doc = activeDoc(); state.redo.push(doc.text); doc.text = state.undo.pop();
+  document.getElementById('editor').value = doc.text; updateGutter(); updateUndoBtns(); toast('Đã hoàn tác');
+};
+document.getElementById('btnRedo').onclick = () => {
+  if (!state.redo.length) return;
+  const doc = activeDoc(); state.undo.push(doc.text); doc.text = state.redo.pop();
+  document.getElementById('editor').value = doc.text; updateGutter(); updateUndoBtns(); toast('Đã làm lại');
+};
+document.getElementById('stWrap').onclick = e => {
+  state.wrap = !state.wrap;
+  document.getElementById('editor').classList.toggle('nowrap', !state.wrap);
+  e.target.textContent = 'Wrap: ' + (state.wrap ? 'Bật' : 'Tắt');
+  e.target.classList.toggle('on', state.wrap);
+};
+document.getElementById('stSync').onclick = e => {
+  state.sync = !state.sync;
+  e.target.textContent = state.sync ? 'Cuộn đồng bộ' : 'Cuộn độc lập';
+  e.target.classList.toggle('on', state.sync);
+};
+document.getElementById('stZoomOut').onclick = () => setZoom(state.zoom - 0.1);
+document.getElementById('stZoomIn').onclick = () => setZoom(state.zoom + 0.1);
+document.getElementById('stZoomVal').onclick = () => setZoom(1.0);
+
+/* Command palette keys */
+document.getElementById('cmdInput').oninput = () => { state.cmdIdx = 0; renderCmdList(); };
+document.getElementById('cmdInput').onkeydown = e => {
+  const items = filteredCmds();
+  if (e.key === 'ArrowDown') { e.preventDefault(); state.cmdIdx = (state.cmdIdx + 1) % Math.max(1, items.length); renderCmdList(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); state.cmdIdx = (state.cmdIdx - 1 + items.length) % Math.max(1, items.length); renderCmdList(); }
+  else if (e.key === 'Enter' && items[state.cmdIdx]) { closeModal('modalCmd'); items[state.cmdIdx].run(); }
+};
+
+/* Global shortcuts (demonstrating fixed Ctrl+Shift+P vs Ctrl+P!) */
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openCmd(); return; }
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); toast('In / Xuất PDF (Ctrl+P) — tách biệt hoàn toàn với Ctrl+Shift+P!'); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFind(true); return; }
+  if (e.ctrlKey && e.key === '1') { e.preventDefault(); setView('edit'); return; }
+  if (e.ctrlKey && e.key === '2') { e.preventDefault(); setView('preview'); return; }
+  if (e.ctrlKey && e.key === '3') { e.preventDefault(); setView('split'); return; }
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.backdrop.open,.popover.open,.ctx-menu.open').forEach(x => x.classList.remove('open'));
+    closeLightbox();
+  }
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.popover,.h-btn,.tb-btn')) {
+    document.querySelectorAll('.popover.open').forEach(x => x.classList.remove('open'));
+  }
+  if (!e.target.closest('.ctx-menu')) document.getElementById('tabCtx').classList.remove('open');
+});
+document.querySelectorAll('.backdrop').forEach(b => b.onclick = e => { if (e.target === b) b.classList.remove('open'); });
+
+/* Draggable resizers */
+function wireResizer(rzId, onDrag) {
+  const rz = document.getElementById(rzId);
+  rz.onmousedown = e => {
+    e.preventDefault(); rz.classList.add('dragging');
+    const move = ev => onDrag(ev.clientX);
+    const up = () => { rz.classList.remove('dragging'); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  };
+}
+wireResizer('rzSide', x => { document.getElementById('sidebar').style.width = Math.max(170, Math.min(420, x)) + 'px'; });
+wireResizer('rzSplit', x => {
+  const sb = document.getElementById('sidebar');
+  const off = sb.classList.contains('hidden') ? 0 : sb.getBoundingClientRect().width + 5;
+  const avail = window.innerWidth - off;
+  const pct = Math.max(25, Math.min(75, ((x - off) / avail) * 100));
+  document.getElementById('editorPane').style.flex = `0 0 ${pct}%`;
+  document.getElementById('previewPane').style.flex = '1 1 auto';
+});
+
+loadActiveDoc();
+</script>
+</body>
+</html>

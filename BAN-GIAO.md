@@ -1,9 +1,13 @@
 # Bàn giao Markdown Tabs
 
-Cập nhật lần cuối: 2026-12-11.
+Cập nhật lần cuối: 2026-12-22.
 
 ## Hiện trạng
-- **Bản mới nhất: v0.7.10 (Rust native)**, làm ngày 2026-12-11.
+- **Bản mã nguồn mới nhất: v0.7.10 (Rust native)**, làm ngày 2026-12-11 (chưa sửa mã nguồn trong lượt thiết kế 2026-12-22).
+- **Đã hoàn tất rà soát sâu & đề xuất cải tiến toàn diện v0.8.0 → v1.0.0** (ngày 2026-12-22):
+  - Tài liệu thiết kế chi tiết & danh mục 10 lỗi/điểm nghẽn gốc từ mã nguồn v0.7.10: `docs/DE-XUAT-CAI-TIEN-v0.8-v1.0.md`.
+  - Bản demo HTML tương tác ngoại tuyến (3 giao diện Sáng / Giấy ấm / Tối, công thức chuẩn MathType + nút chuyển `MathType ⇄ LaTeX`, Callout, tô màu cú pháp, cây thư mục, Bảng lệnh nhanh, Bảng ký hiệu `Ω`, Mẫu công thức `Σ`, hộp thoại Xuất Word & Xuất hàng loạt): `docs/demo-v0.8.0.html`.
+  - Lộ trình đã chốt: **v0.8.0** (Sửa lỗi + GUI mới + Công thức MathType/LaTeX + Bảng lệnh nhanh + Phiên làm việc) → **v0.9.0** (Soạn thảo thông minh + Dán ảnh/Excel + Cây thư mục + Callout + Syntax Highlight + Tab nâng cao) → **v1.0.0** (Tùy chọn xuất Word/PDF/HTML chuẩn báo cáo + Xuất hàng loạt).
 - Hoàn thiện hiển thị bảng co giãn tự động (auto-resize) khớp 100% bề rộng khung xem trước, bỏ thanh cuộn ngang:
   1. Bỏ hoàn toàn `ScrollArea::horizontal()` ở `Block::Table` và thay `egui::Grid` (từng lưu vết cột rộng cũ khi thu hẹp cửa sổ) bằng bố cục hàng trực tiếp theo `col_widths`.
   2. `compute_table_col_widths` luôn phân bổ tổng bề rộng các cột + khoảng cách bằng đúng bề rộng khung hiển thị (`block_w`), tự co giãn theo kích thước ngang cửa sổ; cột ngắn (`Mã`, `STT`…) giữ gọn, cột dài nhận phần rộng tương xứng.
