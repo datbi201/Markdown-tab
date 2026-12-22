@@ -775,7 +775,11 @@ impl<'a> L<'a> {
         if s.is_empty() {
             return MBox::default();
         }
-        let family = if bold { FontFamily::Name("InterSemiBold".into()) } else { FontFamily::Proportional };
+        let family = if bold {
+            FontFamily::Name("MathFontBold".into())
+        } else {
+            FontFamily::Name("MathFont".into())
+        };
         let mut job = LayoutJob::default();
         job.append(
             s,
@@ -1252,15 +1256,17 @@ impl<'a> L<'a> {
         if boxes.len() == 1 {
             return boxes.pop().unwrap();
         }
-        let gap = 0.3 * sz;
+        let gap = 0.42 * sz;
         let w = boxes.iter().map(|b| b.w).fold(0.0, f32::max);
         let total: f32 = boxes.iter().map(|b| b.h()).sum::<f32>() + gap * (boxes.len() - 1) as f32;
-        let asc = boxes[0].asc;
+        let asc = total / 2.0 + 0.26 * sz;
         let mut out = MBox { w, asc, desc: total - asc, ops: vec![] };
         let mut y = 0.0;
         for b in boxes {
+            let bw = b.w;
             let h = b.h();
-            out.push_child(b, 0.0, y);
+            let px = if disp { (w - bw) / 2.0 } else { 0.0 };
+            out.push_child(b, px, y);
             y += h + gap;
         }
         out

@@ -486,13 +486,13 @@ impl App {
     }
 
     pub fn handle_extra_keys(&mut self, ctx: &egui::Context) {
-        let (reopen, f11, fix, f1, print, esc) = ctx.input(|i| {
+        // Sua loi B1: da xoa Ctrl+P trung lap tai day (chi giu 1 noi duy nhat trong main.rs voi !shift)
+        let (reopen, f11, fix, f1, esc) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::T) && i.modifiers.ctrl && i.modifiers.shift,
                 i.key_pressed(egui::Key::F11),
                 i.key_pressed(egui::Key::F) && i.modifiers.ctrl && i.modifiers.shift,
                 i.key_pressed(egui::Key::F1),
-                i.key_pressed(egui::Key::P) && i.modifiers.ctrl,
                 i.key_pressed(egui::Key::Escape),
             )
         });
@@ -509,9 +509,6 @@ impl App {
         if f1 {
             self.dialog = Some(Dialog::Shortcuts);
         }
-        if print {
-            self.export_pdf(ctx);
-        }
         if esc && self.dialog.is_some() {
             self.dialog = None;
         }
@@ -520,7 +517,7 @@ impl App {
     // ---------------------------------------------------------------- chen van ban
     fn ensure_editable(&mut self) {
         if self.view == ViewMode::Preview {
-            self.view = ViewMode::Split;
+            self.set_view_mode(ViewMode::Split);
         }
     }
 
@@ -528,6 +525,7 @@ impl App {
     pub fn insert_snippet(&mut self, snippet: &str) {
         self.ensure_editable();
         let Some(doc) = self.docs.get_mut(self.active) else { return };
+        doc.push_undo();
         let id = doc.id;
         let (a, b) = sel_text(doc);
         let selected = if a < b { Some(slice_chars(&doc.text, a, b)) } else { None };
@@ -554,12 +552,14 @@ impl App {
         doc.sel_start = ca;
         doc.sel_end = cb;
         doc.cursor_char = cb;
+        doc.push_undo();
         self.find_goto = Some((id, ca, cb));
     }
 
     fn wrap_selection(&mut self, before: &str, after: &str, placeholder: &str) {
         self.ensure_editable();
         let Some(doc) = self.docs.get_mut(self.active) else { return };
+        doc.push_undo();
         let id = doc.id;
         let (a, b) = sel_text(doc);
         let (ca, cb);
@@ -579,6 +579,7 @@ impl App {
         doc.sel_start = ca;
         doc.sel_end = cb;
         doc.cursor_char = cb;
+        doc.push_undo();
         self.find_goto = Some((id, ca, cb));
     }
 
@@ -646,7 +647,9 @@ impl App {
             self.status = "Bảng đã được căn chỉnh sẵn.".into();
             return;
         }
+        doc.push_undo();
         doc.text = new_text;
+        doc.push_undo();
         let off: usize = lines[..a].iter().map(|l| l.chars().count() + 1).sum();
         doc.cursor_char = off;
         doc.sel_start = off;
@@ -711,7 +714,7 @@ impl App {
 
     pub fn goto_line(&mut self, line1: usize) {
         if matches!(self.view, ViewMode::Preview) {
-            self.view = ViewMode::Split;
+            self.set_view_mode(ViewMode::Split);
         }
         let Some(doc) = self.docs.get(self.active) else { return };
         let id = doc.id;
@@ -843,8 +846,10 @@ impl App {
             return;
         }
         let total: usize = changes.iter().map(|c| c.count).sum();
+        doc.push_undo();
         self.fx_undo = Some((doc.id, doc.text.clone()));
         doc.text = new_text;
+        doc.push_undo();
         self.status = format!("Đã sửa {} nhóm lỗi ({} chỗ). Có thể bấm \"Hoàn tác lần sửa\".", changes.len(), total);
         self.fx_dirty = true;
     }
@@ -933,10 +938,12 @@ impl App {
                         self.show_toc = !self.show_toc;
                     }
 
-                    // Cum phai (tinh truoc de danh khong gian cho dai Tab o giua)
-                    let compact = wide < 1180.0;
-                    let right_reserve = if compact { 320.0 } else { 515.0 };
-                    let tab_area_w = (ui.available_width() - right_reserve).max(140.0);
+                    // Cum phai: do do rong thuc tu khung truoc (sua loi B5 - khong tinh cung so px)
+                    let compact = wide < 1100.0;
+                    let measured_r = ctx
+                        .data(|d| d.get_temp::<f32>(egui::Id::new("header-right-w")))
+                        .unwrap_or(if compact { 320.0 } else { 495.0 });
+                    let tab_area_w = (ui.available_width() - measured_r - 10.0).max(120.0);
 
                     ui.allocate_ui_with_layout(
                         egui::vec2(tab_area_w, 30.0),
@@ -1041,8 +1048,14 @@ impl App {
                                             }
                                             if close_others {
                                                 let keep_id = self.docs[i].id;
+                                                let dirty_kept = self.docs.iter().filter(|d| d.id != keep_id && d.dirty()).count();
                                                 self.docs.retain(|d| d.id == keep_id || d.dirty());
-                                                self.active = self.docs.iter().position(|d| d.id == keep_id).unwrap_or(0);
+                                                let new_idx = self.docs.iter().position(|d| d.id == keep_id).unwrap_or(0);
+                                                self.switch_to_tab(new_idx);
+                                                self.persist_session();
+                                                if dirty_kept > 0 {
+                                                    self.status = format!("Đã đóng các tab khác (giữ lại {dirty_kept} tab chưa lưu).");
+                                                }
                                                 break;
                                             }
                                             if selected {
@@ -1056,7 +1069,8 @@ impl App {
                                             self.new_doc();
                                         }
                                         if let Some(i) = to_select {
-                                            self.active = i;
+                                            self.switch_to_tab(i);
+                                            self.persist_session();
                                         }
                                         if let Some(i) = to_close {
                                             if self.docs.get(i).map(|d| d.dirty()).unwrap_or(false) {
@@ -1070,20 +1084,36 @@ impl App {
                         },
                     );
 
-                    // Cum dieu khien ben phai
+                    // Cum dieu khien ben phai (tu do do rong thuc luu vao ctx.data)
+                    let mut right_used_w = 0.0_f32;
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let start_x = ui.cursor().max.x;
                         let ztip = if self.zen_mode { "Thoát chế độ Tập trung (Zen)" } else { "Chế độ Tập trung / Zen" };
                         if ibtn(ui, "maximize", ztip, 0.0, true, self.zen_mode).clicked() {
                             self.zen_mode = !self.zen_mode;
                         }
-                        let (icon, tip) = if dark { ("sun", "Chuyển sang chế độ Sáng") } else { ("moon", "Chuyển sang chế độ Tối") };
+                        let (icon, tip) = match self.theme_mode {
+                            0 => ("sun", "Chuyển sang Giấy ấm (Sepia)"),
+                            1 => ("book", "Chuyển sang chế độ Tối"),
+                            _ => ("moon", "Chuyển sang chế độ Sáng"),
+                        };
                         if ibtn(ui, icon, tip, 0.0, true, false).clicked() {
-                            self.dark = !self.dark;
-                            apply_theme(ctx, self.dark);
-                            self.persist_session();
+                            let next = (self.theme_mode + 1) % 3;
+                            self.set_theme_mode_app(ctx, next);
                         }
                         let mut picked_accent: Option<usize> = None;
-                        icon_menu(ui, "palette", "Đổi màu chủ đạo & Hiển thị", 0.0, |ui| {
+                        let mut picked_theme: Option<u8> = None;
+                        let mut picked_font: Option<&'static str> = None;
+                        let mut picked_width: Option<&'static str> = None;
+                        icon_menu(ui, "palette", "Tùy biến hiển thị (Giao diện, Màu, Font đọc, Độ rộng)", 0.0, |ui| {
+                            ui.set_min_width(210.0);
+                            ui.label(RichText::new("Giao diện đọc").small().color(ui.visuals().weak_text_color()));
+                            ui.horizontal(|ui| {
+                                if ui.selectable_label(self.theme_mode == 0, "Sáng").clicked() { picked_theme = Some(0); }
+                                if ui.selectable_label(self.theme_mode == 1, "Giấy ấm").clicked() { picked_theme = Some(1); }
+                                if ui.selectable_label(self.theme_mode == 2, "Tối").clicked() { picked_theme = Some(2); }
+                            });
+                            ui.separator();
                             ui.label(RichText::new("Màu chủ đạo").small().color(ui.visuals().weak_text_color()));
                             for (i, (name, light_c, bright_c)) in ACCENTS.iter().enumerate() {
                                 let c = if dark { *bright_c } else { *light_c };
@@ -1093,31 +1123,59 @@ impl App {
                                 }
                             }
                             ui.separator();
+                            ui.label(RichText::new("Font chữ đọc").small().color(ui.visuals().weak_text_color()));
+                            for (code, name) in [("sans", "Inter (Hiện đại)"), ("segoe", "Segoe UI (Chuẩn)"), ("serif", "Times New Roman")] {
+                                let sel = self.reading_font == code;
+                                if ui.selectable_label(sel, name).clicked() {
+                                    picked_font = Some(code);
+                                }
+                            }
+                            ui.separator();
+                            ui.label(RichText::new("Độ rộng trang Xem trước").small().color(ui.visuals().weak_text_color()));
+                            ui.horizontal(|ui| {
+                                if ui.selectable_label(self.page_width == "compact", "Gọn").clicked() { picked_width = Some("compact"); }
+                                if ui.selectable_label(self.page_width == "comfortable", "Vừa").clicked() { picked_width = Some("comfortable"); }
+                                if ui.selectable_label(self.page_width == "full", "Rộng").clicked() { picked_width = Some("full"); }
+                            });
+                            ui.separator();
                             if ui.button(if self.ribbon_open { "Ẩn thanh công cụ" } else { "Hiện thanh công cụ" }).clicked() {
                                 self.ribbon_open = !self.ribbon_open;
+                                self.persist_session();
                             }
                             if ui.button(if self.show_toc { "Ẩn thanh bên" } else { "Hiện thanh bên" }).clicked() {
                                 self.show_toc = !self.show_toc;
+                                self.persist_session();
                             }
                         });
+                        if let Some(m) = picked_theme {
+                            self.set_theme_mode_app(ctx, m);
+                        }
                         if let Some(i) = picked_accent {
                             set_accent_index(i);
                             apply_theme(ctx, self.dark);
                             self.persist_session();
                         }
+                        if let Some(f) = picked_font {
+                            self.reading_font = f.to_string();
+                            self.persist_session();
+                        }
+                        if let Some(w) = picked_width {
+                            self.page_width = w.to_string();
+                            self.persist_session();
+                        }
                         ui.add_space(4.0);
-                        // Segmented control: Soan thao | Xem truoc | Chia doi
+                        // Segmented control: Soan thao | Xem truoc | Chia doi (luu rieng cho tung file)
                         let bg_idx = ui.painter().add(egui::Shape::Noop);
                         let mut union = egui::Rect::NOTHING;
                         for (mode, icon, label, tip) in [
-                            (ViewMode::Split, "columns", "Chia đôi", "Soạn thảo và xem trước cạnh nhau (Ctrl+3)"),
-                            (ViewMode::Preview, "eye", "Xem trước", "Chỉ xem trước (Ctrl+2)"),
-                            (ViewMode::Edit, "edit", "Soạn thảo", "Chỉ soạn thảo (Ctrl+1)"),
+                            (ViewMode::Split, "columns", "Chia đôi", "Soạn thảo và xem trước cạnh nhau (Ctrl+3) — lưu riêng cho tệp này"),
+                            (ViewMode::Preview, "eye", "Xem trước", "Chỉ xem trước (Ctrl+2) — lưu riêng cho tệp này"),
+                            (ViewMode::Edit, "edit", "Soạn thảo", "Chỉ soạn thảo (Ctrl+1) — lưu riêng cho tệp này"),
                         ] {
                             let (clicked, rect) = seg_btn(ui, icon, if compact { "" } else { label }, self.view == mode, tip);
                             union = union.union(rect);
                             if clicked {
-                                self.view = mode;
+                                self.set_view_mode(mode);
                             }
                         }
                         ui.painter().set(
@@ -1128,8 +1186,13 @@ impl App {
                         if ibtn(ui, "search", "Bảng lệnh nhanh (Ctrl+Shift+P)", 0.0, true, self.cmd_open).clicked() {
                             self.cmd_open = !self.cmd_open;
                             self.cmd_query.clear();
+                            self.cmd_idx = 0;
+                            self.cmd_just_opened = self.cmd_open;
                         }
+                        let end_x = ui.cursor().max.x;
+                        right_used_w = (start_x - end_x).abs().max(240.0);
                     });
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("header-right-w"), right_used_w));
                 });
             });
 
@@ -1209,21 +1272,43 @@ impl App {
 
                     vsep(ui);
 
-                    // Nhom 2: 5 nut Xuat nhanh (Word, PDF, MD, HTML, Print) ngay canh Tep mo gan day
-                    if ibtn(ui, "word", "Xuất Word (.docx) — có ảnh, bảng, công thức OMML", 0.0, true, false).clicked() {
-                        self.export_docx();
+                    // Nhom 2: 5 nut Xuat nhanh co NHAN NGAN + mau nhan xanh nhe
+                    let exp_bg = if dark { egui::Color32::from_rgba_unmultiplied(56, 189, 248, 28) } else { egui::Color32::from_rgba_unmultiplied(3, 105, 161, 20) };
+                    let exp_fg = if dark { rgb(125, 211, 252) } else { rgb(3, 105, 161) };
+                    egui::Frame::default()
+                        .fill(exp_bg)
+                        .rounding(egui::Rounding::same(7.0))
+                        .inner_margin(egui::Margin::symmetric(4.0, 1.0))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            let mut ebtn = |label: &str, tip: &str| {
+                                ui.add(egui::Button::new(RichText::new(label).size(12.0).strong().color(exp_fg)).frame(false).min_size(egui::vec2(0.0, 24.0)))
+                                    .on_hover_text(tip)
+                                    .clicked()
+                            };
+                            if ebtn("Word", "Xuất Word (.docx) — có ảnh, bảng, công thức OMML") { self.export_docx(); }
+                            if ebtn("PDF", "Xuất PDF (.pdf)") { self.export_pdf(ctx); }
+                            if ebtn("MD", "Xuất bản sao Markdown (.md)") { self.export_md(); }
+                            if ebtn("HTML", "Xuất HTML (.html) độc lập, nhúng ảnh & bảo vệ $") { self.export_html(); }
+                            if ebtn("In", "In tài liệu (Ctrl+P)") { self.export_pdf(ctx); }
+                        });
+
+                    vsep(ui);
+
+                    // Nhom 2b: Hoan tac / Lam lai (Undo/Redo nhieu buoc)
+                    let can_undo = self.docs.get(self.active).map_or(false, |d| !d.undo_stack.is_empty() || d.text != d.last_snap_text);
+                    let can_redo = self.docs.get(self.active).map_or(false, |d| !d.redo_stack.is_empty());
+                    if ui.add_enabled(can_undo, egui::Button::new(RichText::new("↶").size(14.5)).frame(false).min_size(egui::vec2(24.0, 24.0)))
+                        .on_hover_text("Hoàn tác")
+                        .clicked()
+                    {
+                        self.undo_active();
                     }
-                    if ibtn(ui, "pdf", "Xuất PDF (.pdf)", 0.0, true, false).clicked() {
-                        self.export_pdf(ctx);
-                    }
-                    if ibtn(ui, "md", "Xuất Markdown (.md)", 0.0, true, false).clicked() {
-                        self.export_md();
-                    }
-                    if ibtn(ui, "globe", "Xuất HTML (.html) độc lập, nhúng ảnh", 0.0, true, false).clicked() {
-                        self.export_html();
-                    }
-                    if ibtn(ui, "printer", "In tài liệu (Ctrl+P)", 0.0, true, false).clicked() {
-                        self.export_pdf(ctx);
+                    if ui.add_enabled(can_redo, egui::Button::new(RichText::new("↷").size(14.5)).frame(false).min_size(egui::vec2(24.0, 24.0)))
+                        .on_hover_text("Làm lại")
+                        .clicked()
+                    {
+                        self.redo_active();
                     }
 
                     vsep(ui);
@@ -1243,29 +1328,54 @@ impl App {
 
                     vsep(ui);
 
-                    // Nhom 4: Chen (Bang, $x$, $$, Mau cong thuc & Chen khac ▾)
-                    if ibtn(ui, "table", "Chèn bảng", 0.0, true, false).clicked() { kind = Some(FmtKind::Table); }
-                    if ibtn_w(ui, "text:$x$", "Công thức trong dòng $…$", 0.0, true, false, 36.0).clicked() {
-                        self.wrap_selection("$", "$", "x^2");
-                    }
-                    if ibtn_w(ui, "text:$$", "Công thức riêng dòng $$…$$", 0.0, true, false, 34.0).clicked() {
-                        self.wrap_selection("\n$$\n", "\n$$\n", "E = mc^2");
-                    }
+                    // Nhom 4: Toan & Chen (mau nhan xanh la nhe + nut chuyen MathType <-> LaTeX)
+                    let m_bg = if dark { egui::Color32::from_rgba_unmultiplied(52, 211, 153, 26) } else { egui::Color32::from_rgba_unmultiplied(4, 120, 87, 18) };
+                    let m_fg = if dark { rgb(110, 231, 183) } else { rgb(4, 120, 87) };
                     let mut snippet: Option<String> = None;
                     let mut ins_act: u8 = 0;
-                    icon_menu(ui, "sigma", "Mẫu công thức & Chèn thêm (Ảnh, Liên kết, Mục lục…)", 0.0, |ui| {
-                        ui.set_min_width(220.0);
-                        ui.label(RichText::new("Mẫu công thức").small().color(ui.visuals().weak_text_color()));
-                        for (name, tpl) in MATH_TEMPLATES {
-                            if ui.button(*name).clicked() { snippet = Some((*tpl).to_string()); }
-                        }
-                        ui.separator();
-                        if ui.button("Chèn liên kết (Ctrl+K)").clicked() { kind = Some(FmtKind::Link); }
-                        if ui.button("Chọn ảnh từ máy…").clicked() { ins_act = 1; }
-                        if ui.button("Chèn khối mã").clicked() { kind = Some(FmtKind::Fence); }
-                        if ui.button("Chèn mục lục tự động").clicked() { ins_act = 2; }
-                        if ui.button("Chèn ngày hôm nay").clicked() { ins_act = 3; }
-                    });
+                    let mut toggle_math = false;
+                    egui::Frame::default()
+                        .fill(m_bg)
+                        .rounding(egui::Rounding::same(7.0))
+                        .inner_margin(egui::Margin::symmetric(4.0, 1.0))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            if ibtn(ui, "table", "Chèn bảng", 0.0, true, false).clicked() { kind = Some(FmtKind::Table); }
+                            if ibtn_w(ui, "text:$x$", "Công thức trong dòng $…$", 0.0, true, false, 34.0).clicked() {
+                                self.wrap_selection("$", "$", "x^2");
+                            }
+                            if ibtn_w(ui, "text:$$", "Công thức riêng dòng $$…$$", 0.0, true, false, 32.0).clicked() {
+                                self.wrap_selection("\n$$\n", "\n$$\n", "E = mc^2");
+                            }
+                            icon_menu(ui, "sigma", "Mẫu công thức & Chèn thêm (Ảnh, Liên kết, Mục lục…)", 0.0, |ui| {
+                                ui.set_min_width(220.0);
+                                ui.label(RichText::new("Mẫu công thức").small().color(ui.visuals().weak_text_color()));
+                                for (name, tpl) in MATH_TEMPLATES {
+                                    if ui.button(*name).clicked() { snippet = Some((*tpl).to_string()); }
+                                }
+                                ui.separator();
+                                if ui.button("Chèn liên kết (Ctrl+K)").clicked() { kind = Some(FmtKind::Link); }
+                                if ui.button("Chọn ảnh từ máy…").clicked() { ins_act = 1; }
+                                if ui.button("Chèn khối mã").clicked() { kind = Some(FmtKind::Fence); }
+                                if ui.button("Chèn mục lục tự động").clicked() { ins_act = 2; }
+                                if ui.button("Chèn ngày hôm nay").clicked() { ins_act = 3; }
+                            });
+                            let mlbl = if self.math_mode_latex { "LaTeX" } else { "MathType" };
+                            let mcol = if self.math_mode_latex { AMBER } else { m_fg };
+                            let mb = ui.add(
+                                egui::Button::new(RichText::new(mlbl).size(11.5).strong().color(mcol))
+                                    .fill(content_fill(dark))
+                                    .stroke(egui::Stroke::new(1.0, if self.math_mode_latex { AMBER } else { border_color(dark) }))
+                                    .rounding(egui::Rounding::same(6.0))
+                                    .min_size(egui::vec2(64.0, 22.0)),
+                            );
+                            if mb.on_hover_text("Chuyển hiển thị công thức: MathType (dựng đẹp) ⇄ LaTeX (mã gốc) cho tệp này (Alt+M)").clicked() {
+                                toggle_math = true;
+                            }
+                        });
+                    if toggle_math {
+                        self.set_math_mode_latex(!self.math_mode_latex);
+                    }
                     if let Some(s) = snippet { self.insert_snippet(&s); }
                     match ins_act {
                         1 => self.insert_image_from_disk(),
@@ -1398,7 +1508,7 @@ impl App {
                     self.open_path(&d);
                 }
             }
-            3 => self.view = ViewMode::Split,
+            3 => self.set_view_mode(ViewMode::Split),
             _ => {}
         }
         if let Some(p) = open {
@@ -1681,88 +1791,232 @@ impl App {
         if !self.cmd_open {
             return;
         }
+        enum CmdAct {
+            BuiltIn(&'static str),
+            JumpHeading(usize),
+            JumpLine(usize),
+            SwitchTab(usize),
+        }
         let mut open = self.cmd_open;
-        let mut run_id: Option<&'static str> = None;
+        let mut chosen: Option<CmdAct> = None;
+        let q_raw = self.cmd_query.trim().to_string();
+        let q = fold_vi(&q_raw);
+
+        // Xay dung danh sach lenh / tieu de (@) / dong (:) / tab
+        let mut entries: Vec<(String, &'static str, CmdAct)> = Vec::new();
+        if let Some(hq) = q_raw.strip_prefix('@') {
+            let hqf = fold_vi(hq.trim());
+            if let Some(doc) = self.docs.get(self.active) {
+                for e in &doc.toc {
+                    if hqf.is_empty() || fold_vi(&e.title).contains(&hqf) {
+                        let tag = match e.level { 1 => "H1", 2 => "H2", 3 => "H3", 4 => "H4", 5 => "H5", _ => "H6" };
+                        entries.push((format!("Tiêu đề: {}", e.title), tag, CmdAct::JumpHeading(e.char_offset)));
+                    }
+                }
+            }
+        } else if let Some(lq) = q_raw.strip_prefix(':') {
+            let ln = lq.trim().parse::<usize>().unwrap_or(1).max(1);
+            entries.push((format!("Nhảy tới dòng {ln}"), "Enter", CmdAct::JumpLine(ln)));
+        } else {
+            let items: &[(&'static str, &'static str, &'static str, &'static str)] = &[
+                ("math", "Chuyển hiển thị công thức: MathType ⇄ LaTeX", "mathtype latex cong thuc", "Alt+M"),
+                ("word", "Xuất Word (.docx)", "xuat word docx", ""),
+                ("pdf", "Xuất PDF (.pdf)", "xuat pdf", ""),
+                ("md", "Xuất Markdown (.md)", "xuat md markdown", ""),
+                ("html", "Xuất HTML (.html) độc lập", "xuat html", ""),
+                ("print", "In tài liệu", "in print", "Ctrl+P"),
+                ("undo", "Hoàn tác", "hoan tac undo", ""),
+                ("redo", "Làm lại", "lam lai redo", ""),
+                ("fixer", "Sửa lỗi trình bày & font…", "sua loi font tcvn3 vni mathtype", "Ctrl+Shift+F"),
+                ("light", "Giao diện: Sáng (Light)", "sang light theme", ""),
+                ("sepia", "Giao diện: Giấy ấm (Sepia)", "giay am sepia doc diu mat", ""),
+                ("dark", "Giao diện: Tối (Dark)", "toi dark theme", ""),
+                ("w_compact", "Độ rộng trang: Gọn (760 px)", "rong gon compact", ""),
+                ("w_comfort", "Độ rộng trang: Vừa (980 px)", "rong vua comfortable", ""),
+                ("w_full", "Độ rộng trang: Rộng tự do", "rong full", ""),
+                ("f_sans", "Font đọc: Inter (Hiện đại)", "font inter sans", ""),
+                ("f_segoe", "Font đọc: Segoe UI", "font segoe", ""),
+                ("f_serif", "Font đọc: Times New Roman", "font times serif", ""),
+                ("zen", "Bật / Tắt chế độ Tập trung (Zen)", "zen tap trung toan man hinh", ""),
+                ("wrap", "Bật / Tắt xuống dòng mềm (Soft Wrap)", "wrap xuong dong mem", ""),
+                ("sync", "Bật / Tắt cuộn đồng bộ 2 chiều", "cuon dong bo sync scroll", ""),
+                ("zin", "Phóng to nội dung", "phong to zoom in", "Ctrl++"),
+                ("zout", "Thu nhỏ nội dung", "thu nho zoom out", "Ctrl+-"),
+                ("z100", "Đặt lại thu phóng 100%", "zoom 100 mac dinh", "Ctrl+0"),
+                ("preview", "Chế độ xem: Xem trước", "xem truoc preview", "Ctrl+2"),
+                ("split", "Chế độ xem: Chia đôi", "chia doi split", "Ctrl+3"),
+                ("edit", "Chế độ xem: Soạn thảo", "soan thao edit", "Ctrl+1"),
+                ("reopen", "Mở lại tab đã đóng gần nhất", "mo lai tab da dong reopen", "Ctrl+Shift+T"),
+                ("toc", "Hiện / Ẩn thanh Mục lục", "muc luc toc sidebar", ""),
+                ("find", "Tìm & Thay thế", "tim thay the find replace", "Ctrl+F"),
+            ];
+            for (id, label, keys, kbd) in items {
+                if q.is_empty() || fold_vi(label).contains(&q) || keys.contains(&q) {
+                    entries.push(((*label).to_string(), *kbd, CmdAct::BuiltIn(*id)));
+                }
+            }
+            if !q.is_empty() {
+                for (i, d) in self.docs.iter().enumerate() {
+                    let name = d.path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| "Tài liệu mới".into());
+                    if fold_vi(&name).contains(&q) {
+                        entries.push((format!("Chuyển tab: {name}"), "Tab", CmdAct::SwitchTab(i)));
+                    }
+                }
+            }
+        }
+
+        if entries.is_empty() {
+            self.cmd_idx = 0;
+        } else if self.cmd_idx >= entries.len() {
+            self.cmd_idx = entries.len() - 1;
+        }
+
+        let (k_down, k_up, k_enter) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+        if k_down && !entries.is_empty() {
+            self.cmd_idx = (self.cmd_idx + 1) % entries.len();
+        }
+        if k_up && !entries.is_empty() {
+            self.cmd_idx = (self.cmd_idx + entries.len() - 1) % entries.len();
+        }
+
+        let just_opened = self.cmd_just_opened;
+        self.cmd_just_opened = false;
+        let sel_idx = self.cmd_idx;
         egui::Window::new("Bảng lệnh nhanh (Ctrl+Shift+P)")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(440.0)
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 72.0])
+            .default_width(480.0)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 68.0])
             .show(ctx, |ui| {
-                ui.add(
+                let te = ui.add(
                     egui::TextEdit::singleline(&mut self.cmd_query)
-                        .hint_text("Gõ lệnh (vd: xuat word, pdf, md, html, in, sang, toi, zen, wrap)…")
+                        .id(egui::Id::new("cmd-palette-input"))
+                        .hint_text("Gõ lệnh không dấu · @ tiêu đề · : số dòng · tên tệp…")
                         .desired_width(f32::INFINITY),
                 );
+                if just_opened {
+                    te.request_focus();
+                }
+                if te.changed() {
+                    self.cmd_idx = 0;
+                }
                 ui.add_space(6.0);
-                let q = self.cmd_query.trim().to_lowercase();
-                let items: &[(&'static str, &'static str, &'static str)] = &[
-                    ("word", "Xuất Word (.docx)", "xuat word docx"),
-                    ("pdf", "Xuất PDF (.pdf)", "xuat pdf"),
-                    ("md", "Xuất Markdown (.md)", "xuat md markdown"),
-                    ("html", "Xuất HTML (.html) độc lập", "xuat html"),
-                    ("print", "In tài liệu (Ctrl+P)", "in print"),
-                    ("fixer", "Sửa lỗi trình bày & font… (Ctrl+Shift+F)", "sua loi font tcvn3 vni mathtype"),
-                    ("theme", "Chuyển giao diện Sáng / Tối", "sang toi dark light theme"),
-                    ("zen", "Bật / Tắt chế độ Tập trung (Zen)", "zen tap trung toan man hinh"),
-                    ("wrap", "Bật / Tắt xuống dòng mềm (Soft Wrap)", "wrap xuong dong mem"),
-                    ("sync", "Bật / Tắt cuộn đồng bộ 2 chiều", "cuon dong bo sync scroll"),
-                    ("zin", "Phóng to nội dung (Ctrl++)", "phong to zoom in"),
-                    ("zout", "Thu nhỏ nội dung (Ctrl+-)", "thu nho zoom out"),
-                    ("z100", "Đặt lại thu phóng 100% (Ctrl+0)", "zoom 100 mac dinh"),
-                    ("preview", "Chế độ xem: Xem trước (Ctrl+2)", "xem truoc preview"),
-                    ("split", "Chế độ xem: Chia đôi (Ctrl+3)", "chia doi split"),
-                    ("edit", "Chế độ xem: Soạn thảo (Ctrl+1)", "soan thao edit"),
-                    ("toc", "Hiện / Ẩn thanh Mục lục", "muc luc toc sidebar"),
-                    ("find", "Tìm & Thay thế (Ctrl+F)", "tim thay the find replace"),
-                ];
-                egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                    for (id, label, keys) in items {
-                        if !q.is_empty() && !label.to_lowercase().contains(&q) && !keys.contains(&q) {
-                            continue;
-                        }
-                        if ui.selectable_label(false, *label).clicked() {
-                            run_id = Some(*id);
+                let mut picked_i: Option<usize> = None;
+                egui::ScrollArea::vertical().max_height(290.0).show(ui, |ui| {
+                    if entries.is_empty() {
+                        ui.label(RichText::new("Không tìm thấy lệnh phù hợp.").color(ui.visuals().weak_text_color()));
+                    }
+                    for (i, (label, kbd, _)) in entries.iter().enumerate() {
+                        let is_sel = i == sel_idx;
+                        let resp = ui.horizontal(|ui| {
+                            let r = ui.selectable_label(is_sel, label);
+                            if is_sel {
+                                r.scroll_to_me(None);
+                            }
+                            if !kbd.is_empty() {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(RichText::new(*kbd).font(FontId::monospace(11.0)).color(ui.visuals().weak_text_color()));
+                                });
+                            }
+                            r
+                        });
+                        if resp.inner.clicked() {
+                            picked_i = Some(i);
                         }
                     }
                 });
+                if let Some(i) = picked_i {
+                    if let Some((_, _, act)) = entries.into_iter().nth(i) {
+                        chosen = Some(act);
+                    }
+                } else if k_enter && !entries.is_empty() {
+                    if let Some((_, _, act)) = entries.into_iter().nth(self.cmd_idx) {
+                        chosen = Some(act);
+                    }
+                }
             });
         self.cmd_open = open;
-        if let Some(id) = run_id {
+        if let Some(act) = chosen {
             self.cmd_open = false;
-            match id {
-                "word" => self.export_docx(),
-                "pdf" | "print" => self.export_pdf(ctx),
-                "md" => self.export_md(),
-                "html" => self.export_html(),
-                "fixer" => self.open_fixer(),
-                "theme" => {
-                    self.dark = !self.dark;
-                    apply_theme(ctx, self.dark);
+            match act {
+                CmdAct::JumpHeading(off) => {
+                    if let Some(doc) = self.docs.get(self.active) {
+                        let (doc_id, text) = (doc.id, doc.text.clone());
+                        self.goto_char(ctx, doc_id, off, off, &text);
+                        self.toc_goto = Some((doc_id, off));
+                        self.active_toc_off = Some(off);
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("preview-scroll-target"), off));
+                    }
+                }
+                CmdAct::JumpLine(ln) => self.goto_line(ln),
+                CmdAct::SwitchTab(i) => {
+                    self.switch_to_tab(i);
                     self.persist_session();
                 }
-                "zen" => self.zen_mode = !self.zen_mode,
-                "wrap" => {
-                    self.word_wrap = !self.word_wrap;
-                    self.persist_session();
-                }
-                "sync" => {
-                    self.sync_scroll = !self.sync_scroll;
-                    self.persist_session();
-                }
-                "zin" => { let z = self.zoom + 0.1; self.set_zoom(ctx, z); }
-                "zout" => { let z = self.zoom - 0.1; self.set_zoom(ctx, z); }
-                "z100" => self.set_zoom(ctx, 1.0),
-                "preview" => self.view = ViewMode::Preview,
-                "split" => self.view = ViewMode::Split,
-                "edit" => self.view = ViewMode::Edit,
-                "toc" => self.show_toc = !self.show_toc,
-                "find" => self.find_open = !self.find_open,
-                _ => {}
+                CmdAct::BuiltIn(id) => match id {
+                    "math" => self.set_math_mode_latex(!self.math_mode_latex),
+                    "word" => self.export_docx(),
+                    "pdf" | "print" => self.export_pdf(ctx),
+                    "md" => self.export_md(),
+                    "html" => self.export_html(),
+                    "undo" => self.undo_active(),
+                    "redo" => self.redo_active(),
+                    "fixer" => self.open_fixer(),
+                    "light" => self.set_theme_mode_app(ctx, 0),
+                    "sepia" => self.set_theme_mode_app(ctx, 1),
+                    "dark" => self.set_theme_mode_app(ctx, 2),
+                    "w_compact" => { self.page_width = "compact".into(); self.persist_session(); }
+                    "w_comfort" => { self.page_width = "comfortable".into(); self.persist_session(); }
+                    "w_full" => { self.page_width = "full".into(); self.persist_session(); }
+                    "f_sans" => { self.reading_font = "sans".into(); self.persist_session(); }
+                    "f_segoe" => { self.reading_font = "segoe".into(); self.persist_session(); }
+                    "f_serif" => { self.reading_font = "serif".into(); self.persist_session(); }
+                    "zen" => self.zen_mode = !self.zen_mode,
+                    "wrap" => {
+                        self.word_wrap = !self.word_wrap;
+                        self.persist_session();
+                    }
+                    "sync" => {
+                        self.sync_scroll = !self.sync_scroll;
+                        self.persist_session();
+                    }
+                    "zin" => { let z = self.zoom + 0.1; self.set_zoom(ctx, z); }
+                    "zout" => { let z = self.zoom - 0.1; self.set_zoom(ctx, z); }
+                    "z100" => self.set_zoom(ctx, 1.0),
+                    "preview" => self.set_view_mode(ViewMode::Preview),
+                    "split" => self.set_view_mode(ViewMode::Split),
+                    "edit" => self.set_view_mode(ViewMode::Edit),
+                    "reopen" => self.reopen_closed(),
+                    "toc" => {
+                        self.show_toc = !self.show_toc;
+                        self.persist_session();
+                    }
+                    "find" => self.find_open = !self.find_open,
+                    _ => {}
+                },
             }
         }
     }
+}
+
+/// Bo dau tieng Viet phuc vu tim kiem nhanh khong dau trong Bang lenh nhanh.
+pub fn fold_vi(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.to_lowercase()
+        .nfd()
+        .filter(|c| !('\u{0300}'..='\u{036f}').contains(c))
+        .map(|c| match c {
+            'đ' | 'Đ' => 'd',
+            x => x,
+        })
+        .collect()
 }
 
 
@@ -1774,7 +2028,9 @@ pub fn html_from_markdown(text: &str, title: &str, auto_print: bool, doc_dir: &P
     opts.insert(Options::ENABLE_STRIKETHROUGH);
     opts.insert(Options::ENABLE_FOOTNOTES);
     opts.insert(Options::ENABLE_MATH);
-    let parser = Parser::new_ext(text, opts).map(|ev| match ev {
+    // Sua loi B2: thoat dau $ tien te truoc khi parse HTML / PDF giong khung Xem truoc
+    let safe_text = crate::escape_currency_for_parse(text);
+    let parser = Parser::new_ext(&safe_text, opts).map(|ev| match ev {
         Event::InlineMath(t) => Event::Html(math::to_mathml(&t, false).into()),
         Event::DisplayMath(t) => Event::Html(math::to_mathml(&t, true).into()),
         // anh cuc bo -> data URI de tep HTML / ban in PDF mang di dau cung hien anh
@@ -1842,6 +2098,14 @@ mod html_tests {
         assert!(h.contains("text-align: right"), "can le cot phai duoc giu");
         assert!(h.contains("<div class=\"tw\"><table"));
     }
+
+    #[test]
+    fn html_export_preserves_currency_dollars() {
+        let md = "Chi phi $0,777/m va $8,5/thang, cong thuc that $x^2 + y^2$.\n";
+        let h = html_from_markdown(md, "T", false, Path::new("."));
+        assert!(h.contains("$0,777/m") && h.contains("$8,5/thang"), "mat dau $ tien te trong HTML: {h}");
+        assert_eq!(h.matches("<math").count(), 1, "chi cong thuc that moi duoc render MathML: {h}");
+    }
 }
 
 fn docx_today() -> String {
@@ -1868,6 +2132,8 @@ Ctrl+Shift+S    Lưu thành
 Ctrl+W          Đóng tab
 Ctrl+Shift+T    Mở lại tab đã đóng
 Ctrl+P          In / Lưu PDF
+Ctrl+Shift+P    Bảng lệnh nhanh (@ tiêu đề, : số dòng)
+Alt+M           Chuyển công thức MathType ⇄ LaTeX
 # Soạn thảo
 Ctrl+B          Đậm
 Ctrl+I          Nghiêng
@@ -1943,5 +2209,11 @@ mod helper_tests {
         ast_to_text(&ast, &mut out, 0);
         assert!(out.contains("T\n\nMột đoạn đậm và x^2."), "{out}");
         assert!(out.contains("- a\n- b"), "{out}");
+    }
+
+    #[test]
+    fn fold_vi_strips_diacritics_and_d_stroke() {
+        assert_eq!(fold_vi("Đánh giá ăn mòn & Chuyển đổi"), "danh gia an mon & chuyen doi");
+        assert_eq!(fold_vi("Giấy ấm (Sepia)"), "giay am (sepia)");
     }
 }

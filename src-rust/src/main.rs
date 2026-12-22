@@ -11,6 +11,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -35,7 +36,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "0.7.10-rust";
+const VERSION: &str = "0.8.0-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -737,12 +738,18 @@ fn link_color(ui: &egui::Ui) -> Color32 {
 fn spans_to_job(spans: &[Span], size: f32, bold_all: bool, ui: &egui::Ui, cell_w: Option<f32>) -> LayoutJob {
     let mut job = LayoutJob::default();
     let base = ui.visuals().text_color();
+    let body_fam = ui
+        .style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .map(|f| f.family.clone())
+        .unwrap_or(FontFamily::Proportional);
     for s in spans {
         let mut fmt = TextFormat {
             font_id: if s.code {
                 FontId::monospace(size - 1.5)
             } else {
-                FontId::proportional(size)
+                FontId::new(size, body_fam.clone())
             },
             color: if s.code {
                 Color32::from_rgb(207, 110, 32)
@@ -790,10 +797,96 @@ fn spans_have_link(spans: &[Span]) -> bool {
 }
 
 /// Ve mot cong thuc (inline hoac display) vao `ui`; tra ve response.
+/// Ho tro chuyen doi MathType (ve dep) <-> LaTeX (ma nguon goc) theo tung cong thuc hoac toan cuc.
 fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &mut u64) -> egui::Response {
+    *id_seed += 1;
+    let mid = *id_seed;
+    let global_latex = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(egui::Id::new("md-math-latex")))
+        .unwrap_or(false);
+    let toggled = ui
+        .ctx()
+        .data(|d| d.get_temp::<HashSet<u64>>(egui::Id::new("md-math-overrides")))
+        .map_or(false, |s| s.contains(&mid));
+    let show_raw = global_latex ^ toggled;
+    let trimmed = src.trim();
+    let dark = ui.visuals().dark_mode;
+    let avail_w = ui.available_width().max(60.0);
+
+    if show_raw {
+        let delim = if display { "$$" } else { "$" };
+        let raw_txt = if display {
+            format!("$$\n{trimmed}\n$$")
+        } else {
+            format!("{delim}{trimmed}{delim}")
+        };
+        let raw_col = if dark { rgb(110, 231, 183) } else { rgb(4, 120, 87) };
+        let raw_bg = if dark { rgb(13, 17, 23) } else if is_sepia() { rgb(238, 230, 212) } else { rgb(241, 248, 244) };
+        if display {
+            let mut resp_opt = None;
+            egui::Frame::default()
+                .fill(raw_bg)
+                .stroke(egui::Stroke::new(1.0, border_color(dark)))
+                .rounding(egui::Rounding::same(8.0))
+                .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+                .show(ui, |ui| {
+                    let cw = (avail_w - 28.0).max(60.0);
+                    ui.set_min_width(cw);
+                    ui.set_max_width(cw);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("LaTeX").size(10.5).strong().color(raw_col));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if ui.add(egui::Button::new(RichText::new("Sao chép").size(11.0)).min_size(egui::vec2(0.0, 20.0))).clicked() {
+                                ui.ctx().copy_text(raw_txt.clone());
+                            }
+                            if ui.add(egui::Button::new(RichText::new("MathType").size(11.0)).min_size(egui::vec2(0.0, 20.0))).clicked() {
+                                ui.ctx().data_mut(|d| {
+                                    let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-math-toggle-req")).unwrap_or_default();
+                                    v.push(mid);
+                                    d.insert_temp(egui::Id::new("md-math-toggle-req"), v);
+                                });
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    let r = ui.add(
+                        egui::Label::new(
+                            RichText::new(&raw_txt)
+                                .font(FontId::monospace((size * 0.88).max(11.0)))
+                                .color(raw_col),
+                        )
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                    );
+                    resp_opt = Some(r);
+                });
+            return resp_opt.unwrap();
+        } else {
+            let r = ui.add(
+                egui::Label::new(
+                    RichText::new(&raw_txt)
+                        .font(FontId::monospace((size * 0.86).max(10.5)))
+                        .color(raw_col)
+                        .background_color(raw_bg),
+                )
+                .sense(egui::Sense::click()),
+            )
+            .on_hover_text("Bấm để xem dạng MathType");
+            if r.clicked() {
+                ui.ctx().data_mut(|d| {
+                    let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-math-toggle-req")).unwrap_or_default();
+                    v.push(mid);
+                    d.insert_temp(egui::Id::new("md-math-toggle-req"), v);
+                });
+            }
+            return r;
+        }
+    }
+
     let color = ui.visuals().text_color();
-    let msize = if display { size * 1.18 } else { size * 1.04 };
-    let mb = math::layout(ui.ctx(), src.trim(), display, msize, color);
+    let msize = if display { size * 1.22 } else { size * 1.06 };
+    let mb = math::layout(ui.ctx(), trimmed, display, msize, color);
     let h = mb.asc + mb.desc;
     let (mut pad_top, mut pad_bot) = (0.0f32, 0.0f32);
     if !display {
@@ -805,10 +898,9 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
             pad_bot = 2.0 * (cb - c);
         }
     }
-    let avail_w = ui.available_width().max(60.0);
     let box_sz = egui::vec2(mb.w + 2.0, h + 2.0 + pad_top + pad_bot);
     let paint_box = |ui: &mut egui::Ui| -> egui::Response {
-        let (rect, resp) = ui.allocate_exact_size(box_sz, egui::Sense::hover());
+        let (rect, resp) = ui.allocate_exact_size(box_sz, egui::Sense::click());
         if ui.is_rect_visible(rect) {
             let painter = ui.painter_at(rect.expand(4.0));
             mb.paint(&painter, rect.min + egui::vec2(1.0, 1.0 + pad_top));
@@ -821,9 +913,55 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
         }
         resp
     };
-    let resp = if box_sz.x > avail_w {
-        *id_seed += 1;
-        let mid = *id_seed;
+    let resp = if display && avail_w > 120.0 {
+        let card_bg = if dark { rgb(17, 23, 34) } else if is_sepia() { rgb(242, 234, 217) } else { rgb(246, 248, 251) };
+        let fr = egui::Frame::default()
+            .fill(card_bg)
+            .stroke(egui::Stroke::new(1.0, border_color(dark)))
+            .rounding(egui::Rounding::same(8.0))
+            .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+            .show(ui, |ui| {
+                let inner_w = (avail_w - 30.0).max(60.0);
+                ui.set_min_width(inner_w);
+                ui.set_max_width(inner_w);
+                let out = ui.vertical_centered(|ui| {
+                    if box_sz.x > inner_w {
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("math-hscroll", mid))
+                            .max_width(inner_w)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| paint_box(ui))
+                            .inner
+                    } else {
+                        paint_box(ui)
+                    }
+                });
+                out.inner
+            });
+        // Nut nho goc phai khi re chuot len the cong thuc: xem LaTeX / Sao chep
+        if ui.rect_contains_pointer(fr.response.rect) {
+            let btn_rect = egui::Rect::from_min_size(
+                egui::pos2(fr.response.rect.right() - 122.0, fr.response.rect.top() + 5.0),
+                egui::vec2(116.0, 22.0),
+            );
+            ui.allocate_ui_at_rect(btn_rect, |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if ui.add(egui::Button::new(RichText::new("Chép").size(10.5)).min_size(egui::vec2(0.0, 19.0))).clicked() {
+                        ui.ctx().copy_text(format!("$$\n{trimmed}\n$$"));
+                    }
+                    if ui.add(egui::Button::new(RichText::new("LaTeX").size(10.5)).min_size(egui::vec2(0.0, 19.0))).clicked() {
+                        ui.ctx().data_mut(|d| {
+                            let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-math-toggle-req")).unwrap_or_default();
+                            v.push(mid);
+                            d.insert_temp(egui::Id::new("md-math-toggle-req"), v);
+                        });
+                    }
+                });
+            });
+        }
+        fr.inner
+    } else if box_sz.x > avail_w {
         egui::ScrollArea::horizontal()
             .id_salt(("math-hscroll", mid))
             .max_width(avail_w)
@@ -833,8 +971,17 @@ fn show_math(ui: &mut egui::Ui, src: &str, display: bool, size: f32, id_seed: &m
     } else {
         paint_box(ui)
     };
+    if !display && resp.clicked() {
+        ui.ctx().data_mut(|d| {
+            let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-math-toggle-req")).unwrap_or_default();
+            v.push(mid);
+            d.insert_temp(egui::Id::new("md-math-toggle-req"), v);
+        });
+    }
     if mb.has_error {
         resp.on_hover_text("Công thức có lệnh LaTeX chưa hỗ trợ (đã hiển thị nguyên văn lệnh đó). Dùng Công cụ ▸ Kiểm tra công thức.")
+    } else if !display {
+        resp.on_hover_text(format!("{trimmed}\n(Bấm để chuyển LaTeX / MathType)"))
     } else {
         resp
     }
@@ -941,7 +1088,7 @@ fn render_spans(
         ui.spacing_mut().item_spacing.x = 0.0;
         for s in spans {
             if let Some(disp) = s.math {
-                show_math(ui, &s.text, disp && false, size, id_seed);
+                show_math(ui, &s.text, disp, size, id_seed);
                 continue;
             }
             if let Some(dest) = &s.image {
@@ -1024,7 +1171,28 @@ struct PreviewLayout {
     inner_w: f32,
 }
 
-/// Tinh kich thuoc vung xem truoc mem deo theo khung cua so (khong khoa co dinh 840px).
+/// Tinh kich thuoc vung xem truoc theo che do rong trang ("compact" / "comfortable" / "full").
+fn compute_preview_layout_mode(avail_w: f32, width_mode: &str) -> PreviewLayout {
+    let viewport_w = (avail_w - 16.0).max(180.0);
+    let max_paper = match width_mode {
+        "compact" => 760.0,
+        "comfortable" => 980.0,
+        _ => viewport_w,
+    };
+    let base_paper = (viewport_w - 12.0).max(160.0).min(max_paper);
+    let outer_m = ((viewport_w - base_paper) / 2.0).clamp(6.0, 400.0);
+    let paper_w = (viewport_w - 2.0 * outer_m).max(160.0).min(viewport_w);
+    let pad_x = (paper_w * 0.025).clamp(14.0, 28.0);
+    let inner_w = (paper_w - 2.0 * pad_x).max(120.0);
+    PreviewLayout {
+        viewport_w,
+        outer_m,
+        paper_w,
+        pad_x,
+        inner_w,
+    }
+}
+
 fn compute_preview_layout(avail_w: f32) -> PreviewLayout {
     let viewport_w = (avail_w - 16.0).max(180.0);
     let outer_m = (viewport_w * 0.014).clamp(6.0, 16.0);
@@ -1263,6 +1431,12 @@ fn render_blocks(
                 };
                 ui.add_space(if *level <= 2 { 14.0 } else { 9.0 });
                 let top_y = ui.cursor().min.y;
+                // Ghi nhan toa do Y cua tieu de de tu sang muc luc khi cuon
+                ui.ctx().data_mut(|d| {
+                    let mut hs = d.get_temp::<Vec<(usize, f32)>>(egui::Id::new("preview-heading-ys")).unwrap_or_default();
+                    hs.push((*off, top_y));
+                    d.insert_temp(egui::Id::new("preview-heading-ys"), hs);
+                });
                 let tgt: Option<usize> = ui.ctx().data(|d| d.get_temp(egui::Id::new("preview-scroll-target")));
                 if tgt == Some(*off) {
                     ui.scroll_to_rect(
@@ -1278,9 +1452,15 @@ fn render_blocks(
                 ui.add_space(4.0);
             }
             Block::Code(info, text) => {
+                *id_seed += 1;
+                let cid = *id_seed;
+                let code_wrap = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<HashSet<u64>>(egui::Id::new("md-code-wrap-overrides")))
+                    .map_or(false, |s| s.contains(&cid));
                 let dark = ui.visuals().dark_mode;
-                let bg = if dark { Color32::from_rgb(13, 17, 23) } else { Color32::from_rgb(246, 248, 250) };
-                let fg = if dark { Color32::from_rgb(230, 237, 243) } else { Color32::from_rgb(15, 23, 42) };
+                let bg = if dark { Color32::from_rgb(13, 17, 23) } else if is_sepia() { rgb(241, 233, 214) } else { Color32::from_rgb(246, 248, 250) };
+                let fg = if dark { Color32::from_rgb(230, 237, 243) } else if is_sepia() { rgb(59, 46, 30) } else { Color32::from_rgb(15, 23, 42) };
                 let bd = border_color(dark);
                 egui::Frame::default()
                     .fill(bg)
@@ -1292,25 +1472,47 @@ fn render_blocks(
                         ui.set_min_width(cw);
                         ui.set_max_width(cw);
                         ui.horizontal(|ui| {
-                            let lbl = if info.is_empty() { "code" } else { info.as_str() };
-                            ui.label(RichText::new(lbl).size(11.5).color(ui.visuals().weak_text_color()));
+                            let lbl = if info.is_empty() { "CODE".to_string() } else { info.to_uppercase() };
+                            ui.label(RichText::new(lbl).size(11.0).strong().color(ui.visuals().weak_text_color()));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add(egui::Button::new(RichText::new("Sao chép").size(11.5)).min_size(egui::vec2(0.0, 22.0))).clicked() {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                if ui.add(egui::Button::new(RichText::new("Sao chép").size(11.0)).min_size(egui::vec2(0.0, 21.0))).clicked() {
                                     ui.ctx().copy_text(text.trim_end_matches('\n').to_string());
+                                }
+                                let wlbl = if code_wrap { "Ngắt dòng: Bật" } else { "Ngắt dòng: Tắt" };
+                                if ui.add(egui::Button::new(RichText::new(wlbl).size(11.0)).min_size(egui::vec2(0.0, 21.0))).clicked() {
+                                    ui.ctx().data_mut(|d| {
+                                        let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-code-wrap-req")).unwrap_or_default();
+                                        v.push(cid);
+                                        d.insert_temp(egui::Id::new("md-code-wrap-req"), v);
+                                    });
                                 }
                             });
                         });
                         ui.add_space(4.0);
+                        let trimmed = text.trim_end_matches('\n').to_string();
                         let mut job = LayoutJob::single_section(
-                            text.trim_end_matches('\n').to_string(),
+                            trimmed,
                             TextFormat {
                                 font_id: FontId::monospace(13.0 * zs),
                                 color: fg,
                                 ..Default::default()
                             },
                         );
-                        job.wrap.break_anywhere = true;
-                        ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Wrap));
+                        // Sua loi B3: KHONG be chu giua tu; neu tat ngat dong thi cuon ngang cuc bo
+                        job.wrap.break_anywhere = false;
+                        if code_wrap {
+                            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Wrap));
+                        } else {
+                            job.wrap.max_width = f32::INFINITY;
+                            egui::ScrollArea::horizontal()
+                                .id_salt(("code-hscroll", cid))
+                                .max_width(cw)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+                                });
+                        }
                     });
                 ui.add_space(8.0);
             }
@@ -1532,6 +1734,9 @@ fn vsep(ui: &mut egui::Ui) {
 }
 
 // ---------------------------------------------------------------- document
+const MAX_UNDO: usize = 100;
+const MAX_CLOSED: usize = 30;
+
 struct Doc {
     id: u64,
     path: Option<PathBuf>,
@@ -1545,11 +1750,61 @@ struct Doc {
     cursor_char: usize,
     sel_start: usize,
     sel_end: usize,
+    // ---- v0.8.0: Undo/Redo nhieu buoc + tuy chon rieng tung khoi ----
+    undo_stack: Vec<String>,
+    redo_stack: Vec<String>,
+    last_snap_text: String,
+    last_snap_time: Instant,
+    math_overrides: HashSet<u64>,
+    code_wrap_overrides: HashSet<u64>,
 }
 
 impl Doc {
     fn dirty(&self) -> bool {
         self.text != self.saved_text
+    }
+    fn push_undo(&mut self) {
+        if self.text != self.last_snap_text {
+            self.undo_stack.push(self.last_snap_text.clone());
+            if self.undo_stack.len() > MAX_UNDO {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+            self.last_snap_text = self.text.clone();
+            self.last_snap_time = Instant::now();
+        }
+    }
+    fn maybe_snapshot_typing(&mut self) {
+        if self.text != self.last_snap_text && self.last_snap_time.elapsed() >= Duration::from_millis(650) {
+            self.push_undo();
+        }
+    }
+    fn undo(&mut self) -> bool {
+        if self.text != self.last_snap_text {
+            self.push_undo();
+        }
+        if let Some(prev) = self.undo_stack.pop() {
+            self.redo_stack.push(self.text.clone());
+            self.text = prev.clone();
+            self.last_snap_text = prev;
+            self.last_snap_time = Instant::now();
+            self.math_overrides.clear();
+            true
+        } else {
+            false
+        }
+    }
+    fn redo(&mut self) -> bool {
+        if let Some(next) = self.redo_stack.pop() {
+            self.undo_stack.push(self.text.clone());
+            self.text = next.clone();
+            self.last_snap_text = next;
+            self.last_snap_time = Instant::now();
+            self.math_overrides.clear();
+            true
+        } else {
+            false
+        }
     }
     #[allow(dead_code)]
     fn title(&self) -> String {
@@ -1583,6 +1838,7 @@ impl Doc {
             id: 0,
             path: Some(path.to_path_buf()),
             saved_text: text.clone(),
+            last_snap_text: text.clone(),
             text,
             enc,
             mtime,
@@ -1592,15 +1848,52 @@ impl Doc {
             cursor_char: 0,
             sel_start: 0,
             sel_end: 0,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            last_snap_time: Instant::now(),
+            math_overrides: HashSet::new(),
+            code_wrap_overrides: HashSet::new(),
         })
     }
 }
 
 // ------------------------------------------------------------------ session
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+struct FileViewState {
+    #[serde(default = "default_view_str")]
+    view: String,      // "edit" | "preview" | "split"
+    #[serde(default = "default_math_mode")]
+    math_mode: String, // "mathtype" | "latex"
+}
+
+impl Default for FileViewState {
+    fn default() -> Self {
+        Self {
+            view: default_view_str(),
+            math_mode: default_math_mode(),
+        }
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct Session {
     files: Vec<String>,
+    #[serde(default)]
+    active_file: Option<String>,
+    #[serde(default)]
+    closed: Vec<String>,
+    #[serde(default)]
+    per_file_state: HashMap<String, FileViewState>,
     dark: bool,
+    #[serde(default)]
+    theme_mode: String, // "" | "light" | "sepia" | "dark"
+    #[serde(default = "default_reading_font")]
+    reading_font: String, // "sans" | "segoe" | "serif"
+    #[serde(default = "default_page_width")]
+    page_width: String, // "compact" | "comfortable" | "full"
+    #[serde(default = "default_math_mode")]
+    math_mode: String, // "mathtype" | "latex"
+    #[serde(default = "default_true")]
     restore: bool,
     #[serde(default = "default_zoom")]
     zoom: f32,
@@ -1614,6 +1907,20 @@ struct Session {
     word_wrap: bool,
     #[serde(default = "default_true")]
     sync_scroll: bool,
+    #[serde(default = "default_true")]
+    show_toc: bool,
+    #[serde(default)]
+    sidebar_tab: u8,
+    #[serde(default = "default_true")]
+    ribbon_open: bool,
+    #[serde(default)]
+    toc_width: f32,
+    #[serde(default)]
+    split_width: f32,
+    #[serde(default)]
+    window_size: Option<[f32; 2]>,
+    #[serde(default)]
+    window_pos: Option<[f32; 2]>,
 }
 
 fn default_zoom() -> f32 {
@@ -1624,6 +1931,30 @@ fn default_true() -> bool {
     true
 }
 
+fn default_view_str() -> String {
+    "preview".to_string()
+}
+
+fn default_reading_font() -> String {
+    "sans".to_string()
+}
+
+fn default_page_width() -> String {
+    "comfortable".to_string()
+}
+
+fn default_math_mode() -> String {
+    "mathtype".to_string()
+}
+
+fn norm_path_key(p: &Path) -> String {
+    p.canonicalize()
+        .unwrap_or_else(|_| p.to_path_buf())
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_lowercase()
+}
+
 fn session_path() -> PathBuf {
     config_dir().join("session.json")
 }
@@ -1632,7 +1963,31 @@ fn load_session() -> Session {
     std::fs::read_to_string(session_path())
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Session { files: vec![], dark: false, restore: true, zoom: 1.0, recent: vec![], autosave: false, accent: 0, word_wrap: true, sync_scroll: true })
+        .unwrap_or(Session {
+            files: vec![],
+            active_file: None,
+            closed: vec![],
+            per_file_state: HashMap::new(),
+            dark: false,
+            theme_mode: "light".into(),
+            reading_font: default_reading_font(),
+            page_width: default_page_width(),
+            math_mode: default_math_mode(),
+            restore: true,
+            zoom: 1.0,
+            recent: vec![],
+            autosave: false,
+            accent: 0,
+            word_wrap: true,
+            sync_scroll: true,
+            show_toc: true,
+            sidebar_tab: 0,
+            ribbon_open: true,
+            toc_width: 0.0,
+            split_width: 0.0,
+            window_size: None,
+            window_pos: None,
+        })
 }
 
 fn save_session(s: &Session) {
@@ -1768,6 +2123,23 @@ enum ViewMode {
     Split,
 }
 
+impl ViewMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            ViewMode::Edit => "edit",
+            ViewMode::Preview => "preview",
+            ViewMode::Split => "split",
+        }
+    }
+    fn from_str(s: &str) -> ViewMode {
+        match s {
+            "edit" => ViewMode::Edit,
+            "split" => ViewMode::Split,
+            _ => ViewMode::Preview,
+        }
+    }
+}
+
 enum CloseReq {
     Tab(usize),
     Exit,
@@ -1778,8 +2150,17 @@ struct App {
     active: usize,
     next_id: u64,
     dark: bool,
+    theme_mode: u8, // 0 = light, 1 = sepia, 2 = dark
+    reading_font: String,
+    page_width: String,
+    math_mode_latex: bool,
+    default_math_latex: bool,
+    per_file_state: HashMap<String, FileViewState>,
     view: ViewMode,
     show_toc: bool,
+    toc_collapsed: HashSet<usize>,
+    toc_all_collapsed: bool,
+    active_toc_off: Option<usize>,
     find_open: bool,
     find_text: String,
     replace_text: String,
@@ -1813,7 +2194,9 @@ struct App {
     word_wrap: bool,
     zen_mode: bool,
     cmd_open: bool,
+    cmd_just_opened: bool,
     cmd_query: String,
+    cmd_idx: usize,
     toc_filter: String,
     sidebar_tab: u8,
     // ---- v0.7.3: cuon dong bo 2 chieu ----
@@ -1829,20 +2212,49 @@ struct App {
     pending_ed_y: Option<f32>,
     pending_ed_ratio: Option<f32>,
     pending_pv_ratio: Option<f32>,
+    // ---- v0.8.0: nho kich thuoc / vi tri cua so & do rong cot ----
+    toc_width: f32,
+    split_width: f32,
+    window_size: Option<[f32; 2]>,
+    window_pos: Option<[f32; 2]>,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>, session: &Session) -> Self {
         let _ = EGCTX.set(cc.egui_ctx.clone());
         install_fonts(&cc.egui_ctx);
+        let init_theme_mode: u8 = match std::env::var("MDT_DARK").as_deref() {
+            Ok("1") => 2,
+            Ok("0") => 0,
+            Ok("sepia") => 1,
+            _ => match session.theme_mode.as_str() {
+                "sepia" => 1,
+                "dark" => 2,
+                "light" => 0,
+                _ => if session.dark { 2 } else { 0 },
+            },
+        };
+        let dark_now = init_theme_mode == 2;
+        set_theme_mode(init_theme_mode);
+        let def_math_latex = session.math_mode == "latex";
+        let closed_init: Vec<PathBuf> = session.closed.iter().map(PathBuf::from).take(MAX_CLOSED).collect();
         // zoom chi ap dung cho vung noi dung (editor + preview), khong dung set_zoom_factor toan app
         let mut app = App {
             docs: Vec::new(),
             active: 0,
             next_id: 1,
-            dark: session.dark,
+            dark: dark_now,
+            theme_mode: init_theme_mode,
+            reading_font: if session.reading_font.is_empty() { default_reading_font() } else { session.reading_font.clone() },
+            page_width: if session.page_width.is_empty() { default_page_width() } else { session.page_width.clone() },
+            math_mode_latex: def_math_latex,
+            default_math_latex: def_math_latex,
+            per_file_state: session.per_file_state.clone(),
             view: ViewMode::Preview, // mac dinh: Xem truoc
-            show_toc: true,
+            show_toc: session.show_toc,
+            toc_collapsed: HashSet::new(),
+            toc_all_collapsed: false,
+            active_toc_off: None,
             find_open: false,
             find_text: String::new(),
             replace_text: String::new(),
@@ -1858,9 +2270,9 @@ impl App {
             last_mtime_check: Instant::now(),
             untitled_no: 0,
             ribbon: features::RibbonTab::File,
-            ribbon_open: true,
+            ribbon_open: session.ribbon_open,
             recent: session.recent.clone(),
-            closed: Vec::new(),
+            closed: closed_init,
             dialog: None,
             fx_opts: fixer::Opts::recommended(),
             fx_changes: Vec::new(),
@@ -1874,9 +2286,11 @@ impl App {
             word_wrap: session.word_wrap,
             zen_mode: false,
             cmd_open: false,
+            cmd_just_opened: false,
             cmd_query: String::new(),
+            cmd_idx: 0,
             toc_filter: String::new(),
-            sidebar_tab: 0,
+            sidebar_tab: session.sidebar_tab.min(1),
             sync_scroll: session.sync_scroll,
             ed_last_y: 0.0,
             pv_last_y: 0.0,
@@ -1889,24 +2303,36 @@ impl App {
             pending_ed_y: None,
             pending_ed_ratio: None,
             pending_pv_ratio: None,
+            toc_width: session.toc_width,
+            split_width: session.split_width,
+            window_size: session.window_size,
+            window_pos: session.window_pos,
         };
         // Tat zoom mac dinh toan cua so cua egui de Ctrl++/Ctrl+-/Ctrl+Wheel chi zoom noi dung
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        // (che do kiem thu giao dien) MDT_DARK=1|0, MDT_ACCENT=0..3 ghi de phien da luu
-        let dark_now = match std::env::var("MDT_DARK").as_deref() {
-            Ok("1") => true,
-            Ok("0") => false,
-            _ => session.dark,
-        };
-        app.dark = dark_now;
         set_accent_index(std::env::var("MDT_ACCENT").ok().and_then(|a| a.parse().ok()).unwrap_or(session.accent as usize));
         apply_theme(&cc.egui_ctx, dark_now);
-        let mut files = initial_files;
-        if files.is_empty() && session.restore {
-            files = session.files.iter().map(PathBuf::from).filter(|p| p.exists()).collect();
+
+        // v0.8.0: Luon khoi phuc cac tab cu dang mo do truoc, roi GHEP THEM file moi tu Explorer/CLI
+        if session.restore {
+            for s in &session.files {
+                let p = PathBuf::from(s);
+                if p.exists() {
+                    app.open_path_no_persist(&p);
+                }
+            }
         }
-        for f in files {
-            app.open_path(&f);
+        let had_cli_files = !initial_files.is_empty();
+        for f in &initial_files {
+            app.open_path_no_persist(f);
+        }
+        if !had_cli_files {
+            if let Some(af) = &session.active_file {
+                let target = PathBuf::from(af);
+                if let Some(idx) = app.docs.iter().position(|d| d.path.as_deref().map(|p| same_path(p, &target)).unwrap_or(false)) {
+                    app.switch_to_tab(idx);
+                }
+            }
         }
         if app.docs.is_empty() {
             app.new_doc();
@@ -1948,6 +2374,7 @@ impl App {
             path: None,
             text: String::new(),
             saved_text: String::new(),
+            last_snap_text: String::new(),
             enc: Enc::Utf8,
             mtime: None,
             ast: Vec::new(),
@@ -1956,17 +2383,91 @@ impl App {
             cursor_char: 0,
             sel_start: 0,
             sel_end: 0,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            last_snap_time: Instant::now(),
+            math_overrides: HashSet::new(),
+            code_wrap_overrides: HashSet::new(),
         });
         self.active = self.docs.len() - 1;
+        self.math_mode_latex = self.default_math_latex;
     }
 
-    fn open_path(&mut self, path: &Path) {
+    fn record_current_file_state(&mut self) {
+        if let Some(path) = self.docs.get(self.active).and_then(|d| d.path.as_ref()) {
+            let key = norm_path_key(path);
+            self.per_file_state.insert(
+                key,
+                FileViewState {
+                    view: self.view.as_str().to_string(),
+                    math_mode: if self.math_mode_latex { "latex" } else { "mathtype" }.to_string(),
+                },
+            );
+        }
+    }
+
+    fn apply_file_state_for(&mut self, path: &Path) {
+        let key = norm_path_key(path);
+        if let Some(st) = self.per_file_state.get(&key) {
+            self.view = ViewMode::from_str(&st.view);
+            self.math_mode_latex = st.math_mode == "latex";
+        } else {
+            self.math_mode_latex = self.default_math_latex;
+        }
+    }
+
+    pub fn switch_to_tab(&mut self, idx: usize) {
+        if idx >= self.docs.len() {
+            return;
+        }
+        self.active = idx;
+        let path_opt = self.docs.get(idx).and_then(|d| d.path.clone());
+        if let Some(p) = path_opt {
+            self.apply_file_state_for(&p);
+        } else {
+            self.math_mode_latex = self.default_math_latex;
+        }
+        self.toc_collapsed.clear();
+        self.toc_all_collapsed = false;
+        self.active_toc_off = None;
+    }
+
+    pub fn set_view_mode(&mut self, mode: ViewMode) {
+        self.view = mode;
+        self.record_current_file_state();
+        self.persist_session();
+    }
+
+    pub fn set_math_mode_latex(&mut self, latex: bool) {
+        self.math_mode_latex = latex;
+        self.default_math_latex = latex;
+        if let Some(doc) = self.docs.get_mut(self.active) {
+            doc.math_overrides.clear();
+        }
+        self.record_current_file_state();
+        self.status = if latex {
+            "Chế độ công thức: LaTeX gốc".into()
+        } else {
+            "Chế độ công thức: Chuẩn MathType".into()
+        };
+        self.persist_session();
+    }
+
+    pub fn set_theme_mode_app(&mut self, ctx: &egui::Context, mode: u8) {
+        self.theme_mode = mode.min(2);
+        self.dark = self.theme_mode == 2;
+        set_theme_mode(self.theme_mode);
+        apply_theme(ctx, self.dark);
+        self.persist_session();
+    }
+
+    fn open_path_no_persist(&mut self, path: &Path) {
         if path.is_dir() {
             let mut entries: Vec<PathBuf> = Vec::new();
             collect_md_files(path, &mut entries, 0);
             entries.sort();
             for e in entries {
-                self.open_path(&e);
+                self.open_path_no_persist(&e);
             }
             return;
         }
@@ -1977,8 +2478,7 @@ impl App {
         if let Some(idx) = self.docs.iter().position(|d| {
             d.path.as_deref().map(|p| same_path(p, path)).unwrap_or(false)
         }) {
-            self.active = idx;
-            self.push_recent(path);
+            self.switch_to_tab(idx);
             return;
         }
         match Doc::load_from(path) {
@@ -1989,11 +2489,20 @@ impl App {
                 self.status = format!("Đã mở: {}", path.display());
                 self.docs.push(doc);
                 self.active = self.docs.len() - 1;
-                self.push_recent(path);
+                self.apply_file_state_for(path);
             }
             Err(e) => {
                 self.status = format!("Không đọc được {}: {e}", path.display());
             }
+        }
+    }
+
+    fn open_path(&mut self, path: &Path) {
+        self.open_path_no_persist(path);
+        if path.is_file() && path.exists() {
+            self.push_recent(path);
+        } else {
+            self.persist_session();
         }
     }
 
@@ -2036,17 +2545,45 @@ impl App {
 
     fn fmt(&mut self, kind: FmtKind) {
         if self.view == ViewMode::Preview {
-            self.view = ViewMode::Split;
+            self.set_view_mode(ViewMode::Split);
         }
         let Some(doc) = self.docs.get_mut(self.active) else { return };
+        doc.push_undo();
         let id = doc.id;
         let (a, b) = fmt_apply_doc(doc, kind);
         if let Some(d) = self.docs.get_mut(self.active) {
             d.sel_start = a;
             d.sel_end = b;
             d.cursor_char = b;
+            d.push_undo();
         }
         self.find_goto = Some((id, a, b));
+    }
+
+    pub fn undo_active(&mut self) {
+        if let Some(doc) = self.docs.get_mut(self.active) {
+            if doc.undo() {
+                let id = doc.id;
+                let pos = doc.cursor_char.min(doc.text.chars().count());
+                self.find_goto = Some((id, pos, pos));
+                self.status = "Đã hoàn tác.".into();
+            } else {
+                self.status = "Không còn bước nào để hoàn tác.".into();
+            }
+        }
+    }
+
+    pub fn redo_active(&mut self) {
+        if let Some(doc) = self.docs.get_mut(self.active) {
+            if doc.redo() {
+                let id = doc.id;
+                let pos = doc.cursor_char.min(doc.text.chars().count());
+                self.find_goto = Some((id, pos, pos));
+                self.status = "Đã làm lại.".into();
+            } else {
+                self.status = "Không còn bước nào để làm lại.".into();
+            }
+        }
     }
 
     fn set_zoom(&mut self, ctx: &egui::Context, z: f32) {
@@ -2065,6 +2602,7 @@ impl App {
         let needle = self.find_text.clone();
         let repl = self.replace_text.clone();
         let Some(doc) = self.docs.get_mut(self.active) else { return };
+        doc.push_undo();
         let mut count = 0usize;
         let mut from = 0usize;
         while let Some(pos) = find_ci_from(&doc.text, &needle, from) {
@@ -2075,6 +2613,7 @@ impl App {
                 break;
             }
         }
+        doc.push_undo();
         self.status = format!("Đã thay thế {count} chỗ");
     }
 
@@ -2085,6 +2624,7 @@ impl App {
         let needle = self.find_text.clone();
         let repl = self.replace_text.clone();
         let Some(doc) = self.docs.get_mut(self.active) else { return };
+        doc.push_undo();
         let (sa, sb) = sel_text(doc);
         let cur_sel = slice_chars(&doc.text, sa, sb).to_lowercase();
         if sa < sb && cur_sel == needle.to_lowercase() {
@@ -2097,6 +2637,7 @@ impl App {
             self.status = format!("Không tìm thấy: {}", self.find_text);
             return;
         }
+        doc.push_undo();
         self.do_find_next(ctx);
     }
 
@@ -2106,7 +2647,56 @@ impl App {
             .iter()
             .filter_map(|d| d.path.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .collect();
-        save_session(&Session { files, dark: self.dark, restore: true, zoom: self.zoom, recent: self.recent.clone(), autosave: self.autosave, accent: accent_index() as u8, word_wrap: self.word_wrap, sync_scroll: self.sync_scroll });
+        let active_file = self
+            .docs
+            .get(self.active)
+            .and_then(|d| d.path.as_ref().map(|p| p.to_string_lossy().into_owned()));
+        let closed = self
+            .closed
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let theme_mode = match self.theme_mode {
+            1 => "sepia",
+            2 => "dark",
+            _ => "light",
+        }
+        .to_string();
+        let mut pfs = self.per_file_state.clone();
+        if let Some(path) = self.docs.get(self.active).and_then(|d| d.path.as_ref()) {
+            pfs.insert(
+                norm_path_key(path),
+                FileViewState {
+                    view: self.view.as_str().to_string(),
+                    math_mode: if self.math_mode_latex { "latex" } else { "mathtype" }.to_string(),
+                },
+            );
+        }
+        save_session(&Session {
+            files,
+            active_file,
+            closed,
+            per_file_state: pfs,
+            dark: self.dark,
+            theme_mode,
+            reading_font: self.reading_font.clone(),
+            page_width: self.page_width.clone(),
+            math_mode: if self.default_math_latex { "latex" } else { "mathtype" }.to_string(),
+            restore: true,
+            zoom: self.zoom,
+            recent: self.recent.clone(),
+            autosave: self.autosave,
+            accent: accent_index() as u8,
+            word_wrap: self.word_wrap,
+            sync_scroll: self.sync_scroll,
+            show_toc: self.show_toc,
+            sidebar_tab: self.sidebar_tab,
+            ribbon_open: self.ribbon_open,
+            toc_width: self.toc_width,
+            split_width: self.split_width,
+            window_size: self.window_size,
+            window_pos: self.window_pos,
+        });
     }
 }
 
@@ -2121,6 +2711,16 @@ pub const ACCENTS: [(&str, Color32, Color32); 4] = [
     ("Tím", Color32::from_rgb(124, 58, 237), Color32::from_rgb(167, 139, 250)),
 ];
 static ACCENT_IDX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// 0 = Light, 1 = Sepia (Giay am), 2 = Dark
+static THEME_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn is_sepia() -> bool {
+    THEME_MODE.load(std::sync::atomic::Ordering::Relaxed) == 1
+}
+
+pub fn set_theme_mode(m: u8) {
+    THEME_MODE.store(m.min(2), std::sync::atomic::Ordering::Relaxed);
+}
 
 pub fn accent_index() -> usize {
     (ACCENT_IDX.load(std::sync::atomic::Ordering::Relaxed) as usize).min(ACCENTS.len() - 1)
@@ -2172,7 +2772,9 @@ pub fn hue_color(hue: f32, dark: bool) -> Color32 {
 /// Mau nen "chrome" (toolbar / tabbar / status / TOC) theo theme hien tai.
 pub fn chrome_fill(dark: bool) -> Color32 {
     if dark {
-        rgb(23, 28, 40)
+        rgb(20, 26, 38)
+    } else if is_sepia() {
+        rgb(239, 231, 214)
     } else {
         rgb(244, 247, 252)
     }
@@ -2181,9 +2783,11 @@ pub fn chrome_fill(dark: bool) -> Color32 {
 /// Mau nen dai phia sau cac tab (khac voi nen noi dung).
 pub fn tabstrip_fill(dark: bool) -> Color32 {
     if dark {
-        rgb(13, 16, 24)
+        rgb(11, 15, 23)
+    } else if is_sepia() {
+        rgb(228, 218, 198)
     } else {
-        rgb(228, 235, 246)
+        rgb(230, 236, 245)
     }
 }
 
@@ -2191,15 +2795,19 @@ pub fn tabstrip_fill(dark: bool) -> Color32 {
 /// tranh vung "trong suot" lo nen den cua he dieu hanh.
 pub fn canvas_fill(dark: bool) -> Color32 {
     if dark {
-        rgb(15, 20, 30)
+        rgb(14, 19, 29)
+    } else if is_sepia() {
+        rgb(233, 224, 205)
     } else {
-        rgb(238, 242, 247)
+        rgb(236, 240, 246)
     }
 }
 
 pub fn content_fill(dark: bool) -> Color32 {
     if dark {
-        rgb(24, 32, 48)
+        rgb(23, 32, 48)
+    } else if is_sepia() {
+        rgb(250, 244, 230)
     } else {
         Color32::WHITE
     }
@@ -2207,9 +2815,11 @@ pub fn content_fill(dark: bool) -> Color32 {
 
 pub fn border_color(dark: bool) -> Color32 {
     if dark {
-        rgb(44, 52, 68)
+        rgb(38, 50, 70)
+    } else if is_sepia() {
+        rgb(212, 197, 170)
     } else {
-        rgb(214, 222, 236)
+        rgb(212, 221, 233)
     }
 }
 
@@ -2246,6 +2856,36 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
         v.widgets.open.bg_fill = rgb(28, 34, 47);
         v.widgets.open.weak_bg_fill = soft;
+        v.widgets.open.bg_stroke = Stroke::new(1.0, border);
+    } else if is_sepia() {
+        let paper = rgb(250, 244, 230);
+        let ink = rgb(59, 46, 30);
+        let border = border_color(false);
+        v.window_fill = paper;
+        v.panel_fill = paper;
+        v.faint_bg_color = rgb(239, 231, 214);
+        v.extreme_bg_color = paper;
+        v.code_bg_color = rgb(241, 233, 214);
+        v.selection.bg_fill = mix(paper, ac, 0.25);
+        v.selection.stroke = Stroke::new(1.0, mix(ink, ac, 0.5));
+        v.hyperlink_color = ac;
+        v.widgets.noninteractive.bg_fill = paper;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, ink);
+        v.widgets.inactive.bg_fill = rgb(196, 180, 152);
+        v.widgets.inactive.weak_bg_fill = rgb(237, 228, 208);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0, ink);
+        v.widgets.hovered.bg_fill = rgb(172, 154, 124);
+        v.widgets.hovered.weak_bg_fill = mix(paper, ac, 0.14);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, mix(border, ac, 0.5));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0, ink);
+        v.widgets.active.bg_fill = ac;
+        v.widgets.active.weak_bg_fill = mix(paper, ac, 0.30);
+        v.widgets.active.bg_stroke = Stroke::new(1.0, ac);
+        v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        v.widgets.open.bg_fill = rgb(237, 228, 208);
+        v.widgets.open.weak_bg_fill = mix(paper, ac, 0.14);
         v.widgets.open.bg_stroke = Stroke::new(1.0, border);
     } else {
         v.window_fill = Color32::WHITE;
@@ -2383,7 +3023,58 @@ fn install_fonts(ctx: &egui::Context) {
         FontFamily::Name("DejaVuBold".into()),
         vec!["inter-bold".to_owned(), "dejavu-bold".to_owned()],
     );
+    // ---- v0.8.0: Nap dong font toan hoc serif (Cambria Math tren Windows) & font doc ----
+    // Khong nhung font ban quyen vao repo; tu nap tu he dieu hanh, du phong DejaVuSans.
+    let mut math_chain: Vec<String> = Vec::new();
+    let mut math_bold_chain: Vec<String> = Vec::new();
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\cambria.ttc") {
+        let mut fd = FontData::from_owned(bytes.clone());
+        fd.index = 1; // index 1 = Cambria Math trong cambria.ttc
+        fonts.font_data.insert("cambria-math".to_owned(), fd);
+        math_chain.push("cambria-math".to_owned());
+        math_bold_chain.push("cambria-math".to_owned());
+
+        let mut fd0 = FontData::from_owned(bytes);
+        fd0.index = 0; // index 0 = Cambria (serif doc)
+        fonts.font_data.insert("cambria-serif".to_owned(), fd0);
+    }
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\DejaVuMathTeXGyre.ttf") {
+        fonts.font_data.insert("dejavu-math".to_owned(), FontData::from_owned(bytes));
+        math_chain.push("dejavu-math".to_owned());
+        math_bold_chain.push("dejavu-math".to_owned());
+    }
+    math_chain.push("dejavu".to_owned());
+    math_bold_chain.push("dejavu-bold".to_owned());
+    fonts.families.insert(FontFamily::Name("MathFont".into()), math_chain);
+    fonts.families.insert(FontFamily::Name("MathFontBold".into()), math_bold_chain);
+
+    let mut serif_chain: Vec<String> = Vec::new();
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\times.ttf") {
+        fonts.font_data.insert("times-serif".to_owned(), FontData::from_owned(bytes));
+        serif_chain.push("times-serif".to_owned());
+    } else if fonts.font_data.contains_key("cambria-serif") {
+        serif_chain.push("cambria-serif".to_owned());
+    }
+    serif_chain.push("dejavu".to_owned());
+    fonts.families.insert(FontFamily::Name("ReadingSerif".into()), serif_chain);
+
+    let mut segoe_chain: Vec<String> = Vec::new();
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
+        fonts.font_data.insert("segoe-ui".to_owned(), FontData::from_owned(bytes));
+        segoe_chain.push("segoe-ui".to_owned());
+    }
+    segoe_chain.push("inter".to_owned());
+    segoe_chain.push("dejavu".to_owned());
+    fonts.families.insert(FontFamily::Name("ReadingSegoe".into()), segoe_chain);
     ctx.set_fonts(fonts);
+}
+
+fn reading_font_family(reading_font: &str) -> FontFamily {
+    match reading_font {
+        "serif" => FontFamily::Name("ReadingSerif".into()),
+        "segoe" => FontFamily::Name("ReadingSegoe".into()),
+        _ => FontFamily::Proportional,
+    }
 }
 
 // ------------------------------------------------------------------ dinh dang
@@ -2831,7 +3522,7 @@ impl App {
             if let Some(p) = self.docs[idx].path.clone() {
                 self.closed.retain(|x| x != &p);
                 self.closed.push(p);
-                if self.closed.len() > 20 {
+                if self.closed.len() > MAX_CLOSED {
                     self.closed.remove(0);
                 }
             }
@@ -2839,10 +3530,13 @@ impl App {
             if self.docs.is_empty() {
                 self.new_doc();
             } else if self.active >= self.docs.len() {
-                self.active = self.docs.len() - 1;
+                self.switch_to_tab(self.docs.len() - 1);
             } else if idx < self.active {
                 self.active -= 1;
+            } else {
+                self.switch_to_tab(self.active);
             }
+            self.persist_session();
         }
     }
 }
@@ -2869,6 +3563,23 @@ impl eframe::App for App {
                 self.open_path(&p);
             }
         }
+
+        // Luu vi tri & kich thuoc cua so hien tai de khoi phuc lan sau
+        ctx.input(|i| {
+            let vp = i.viewport();
+            if vp.maximized != Some(true) && vp.minimized != Some(true) {
+                if let Some(r) = vp.outer_rect {
+                    if r.width() >= 640.0 && r.height() >= 400.0 {
+                        self.window_pos = Some([r.min.x, r.min.y]);
+                    }
+                }
+                if let Some(r) = vp.inner_rect {
+                    if r.width() >= 640.0 && r.height() >= 400.0 {
+                        self.window_size = Some([r.width(), r.height()]);
+                    }
+                }
+            }
+        });
 
         // ---- dong cua so ----
         let close_requested = ctx.input(|i| i.viewport().close_requested());
@@ -2970,13 +3681,13 @@ impl eframe::App for App {
             self.find_open = true;
         }
         if k_v1 {
-            self.view = ViewMode::Edit;
+            self.set_view_mode(ViewMode::Edit);
         }
         if k_v2 {
-            self.view = ViewMode::Preview;
+            self.set_view_mode(ViewMode::Preview);
         }
         if k_v3 {
-            self.view = ViewMode::Split;
+            self.set_view_mode(ViewMode::Split);
         }
         if k_enter && self.find_open && !self.find_text.is_empty() {
             self.do_find_next(ctx);
@@ -3020,6 +3731,11 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(egui::Key::P) && i.modifiers.ctrl && i.modifiers.shift) {
             self.cmd_open = !self.cmd_open;
             self.cmd_query.clear();
+            self.cmd_idx = 0;
+            self.cmd_just_opened = self.cmd_open;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::M) && i.modifiers.alt) {
+            self.set_math_mode_latex(!self.math_mode_latex);
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.cmd_open {
@@ -3039,6 +3755,7 @@ impl eframe::App for App {
         if !self.zen_mode {
             let mut toggle_wrap = false;
             let mut toggle_sync = false;
+            let mut toggle_math = false;
             let mut zoom_delta: i8 = 0;
             egui::TopBottomPanel::bottom("statusbar")
                 .frame(
@@ -3114,12 +3831,24 @@ impl eframe::App for App {
                                 {
                                     toggle_wrap = true;
                                 }
+                                vsep(ui);
+                                let m_lbl = if self.math_mode_latex { "LaTeX" } else { "MathType" };
+                                let m_col = if self.math_mode_latex { AMBER } else { accent(self.dark) };
+                                if ui.add(egui::Button::new(RichText::new(m_lbl).size(12.0).strong().color(m_col)).frame(false))
+                                    .on_hover_text("Chuyển chế độ hiển thị công thức MathType / LaTeX cho tệp này (Alt+M)")
+                                    .clicked()
+                                {
+                                    toggle_math = true;
+                                }
                             });
                         } else if !self.status.is_empty() {
                             ui.label(&self.status);
                         }
                     });
                 });
+            if toggle_math {
+                self.set_math_mode_latex(!self.math_mode_latex);
+            }
             if toggle_wrap {
                 self.word_wrap = !self.word_wrap;
                 self.persist_session();
@@ -3177,12 +3906,17 @@ impl eframe::App for App {
             });
         }
 
-        // ---- muc luc (co o loc nhanh & keo chinh do rong) ----
+        // ---- muc luc (tu sang muc dang doc + thu/mo nhanh H1-H6 + keo chinh do rong) ----
         if self.show_toc && !self.zen_mode {
             let sw = ctx.screen_rect().width();
-            egui::SidePanel::left("toc")
+            let def_toc_w = if self.toc_width > 120.0 {
+                self.toc_width.clamp(140.0, (sw * 0.42).clamp(160.0, 460.0))
+            } else {
+                (sw * 0.22).clamp(160.0, 248.0)
+            };
+            let toc_out = egui::SidePanel::left("toc")
                 .resizable(true)
-                .default_width((sw * 0.22).clamp(160.0, 248.0))
+                .default_width(def_toc_w)
                 .width_range(140.0..=(sw * 0.42).clamp(160.0, 460.0))
                 .frame(
                     egui::Frame::default()
@@ -3197,7 +3931,7 @@ impl eframe::App for App {
                             let sel = self.sidebar_tab == idx;
                             let txt = RichText::new(lbl).size(13.0).color(if sel { ac } else { ui.visuals().weak_text_color() });
                             let txt = if sel { txt.strong() } else { txt };
-                            let r = ui.add(egui::Button::new(txt).frame(false).min_size(egui::vec2(76.0, 26.0)));
+                            let r = ui.add(egui::Button::new(txt).frame(false).min_size(egui::vec2(68.0, 26.0)));
                             if sel {
                                 ui.painter().line_segment(
                                     [egui::pos2(r.rect.left() + 4.0, r.rect.bottom()), egui::pos2(r.rect.right() - 4.0, r.rect.bottom())],
@@ -3206,7 +3940,29 @@ impl eframe::App for App {
                             }
                             if r.clicked() {
                                 self.sidebar_tab = idx;
+                                self.persist_session();
                             }
+                        }
+                        if self.sidebar_tab == 0 {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let icon_lbl = if self.toc_all_collapsed { "▸" } else { "▾" };
+                                if ui.add(egui::Button::new(RichText::new(icon_lbl).size(12.0)).frame(false).min_size(egui::vec2(22.0, 22.0)))
+                                    .on_hover_text(if self.toc_all_collapsed { "Mở rộng tất cả nhánh" } else { "Thu gọn các mục con" })
+                                    .clicked()
+                                {
+                                    self.toc_all_collapsed = !self.toc_all_collapsed;
+                                    self.toc_collapsed.clear();
+                                    if self.toc_all_collapsed {
+                                        if let Some(doc) = self.docs.get(self.active) {
+                                            for (i, e) in doc.toc.iter().enumerate() {
+                                                if e.level == 2 {
+                                                    self.toc_collapsed.insert(i);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            });
                         }
                     });
                     ui.separator();
@@ -3220,40 +3976,82 @@ impl eframe::App for App {
                         ui.add_space(6.0);
                         let q = self.toc_filter.trim().to_lowercase();
                         let mut goto: Option<usize> = None;
+                        let mut toggle_branch: Option<usize> = None;
+                        let active_off = self.active_toc_off;
+                        let ac = accent(self.dark);
+                        let soft = accent_soft(self.dark);
                         if let Some(doc) = self.docs.get(self.active) {
                             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                                 if doc.toc.is_empty() {
                                     ui.label(RichText::new("(Chưa có tiêu đề)").color(ui.visuals().weak_text_color()));
                                 }
-                                for e in &doc.toc {
+                                let mut hide_after_level: u8 = u8::MAX;
+                                for (idx, e) in doc.toc.iter().enumerate() {
+                                    if e.level <= hide_after_level {
+                                        hide_after_level = u8::MAX;
+                                    }
+                                    let hidden = q.is_empty() && e.level > hide_after_level;
+                                    let is_col = self.toc_collapsed.contains(&idx);
+                                    if is_col && e.level < hide_after_level {
+                                        hide_after_level = e.level;
+                                    }
+                                    if hidden {
+                                        continue;
+                                    }
                                     if !q.is_empty() && !e.title.to_lowercase().contains(&q) {
                                         continue;
                                     }
-                                    let indent = (e.level.saturating_sub(1)) as f32 * 14.0;
-                                    ui.horizontal(|ui| {
+                                    let has_child = doc.toc.get(idx + 1).map_or(false, |nx| nx.level > e.level);
+                                    let is_active = active_off == Some(e.char_offset);
+                                    let indent = (e.level.saturating_sub(1)) as f32 * 13.0;
+                                    let row_resp = ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
                                         ui.add_space(indent);
+                                        if has_child && q.is_empty() {
+                                            let chev = if is_col { "▸" } else { "▾" };
+                                            if ui.add(egui::Button::new(RichText::new(chev).size(10.5).color(ui.visuals().weak_text_color())).frame(false).min_size(egui::vec2(14.0, 18.0))).clicked() {
+                                                toggle_branch = Some(idx);
+                                            }
+                                        } else {
+                                            ui.add_space(14.0);
+                                        }
                                         let mut txt = RichText::new(&e.title).size(13.0);
-                                        if e.level == 1 {
+                                        if e.level == 1 || is_active {
                                             txt = txt.font(FontId::new(13.0, egui::FontFamily::Name("InterSemiBold".into())));
                                         }
-                                        txt = txt.color(ui.visuals().text_color());
+                                        txt = txt.color(if is_active { ac } else { ui.visuals().text_color() });
                                         let r = ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click()));
                                         let r = r.on_hover_text(&e.title).on_hover_cursor(egui::CursorIcon::PointingHand);
-                                        if r.hovered() {
-                                            ui.painter().rect_filled(r.rect.expand(2.0), 4.0, accent_soft(self.dark));
-                                        }
                                         if r.clicked() {
                                             goto = Some(e.char_offset);
                                         }
+                                        r
                                     });
+                                    let full_r = row_resp.response.rect.expand2(egui::vec2(2.0, 1.0));
+                                    if is_active {
+                                        ui.painter().rect_filled(full_r, 4.0, soft);
+                                        ui.painter().rect_filled(
+                                            egui::Rect::from_min_size(full_r.left_top(), egui::vec2(3.0, full_r.height())),
+                                            1.5,
+                                            ac,
+                                        );
+                                    } else if row_resp.inner.hovered() {
+                                        ui.painter().rect_filled(full_r, 4.0, soft);
+                                    }
                                 }
                             });
+                        }
+                        if let Some(bi) = toggle_branch {
+                            if !self.toc_collapsed.remove(&bi) {
+                                self.toc_collapsed.insert(bi);
+                            }
                         }
                         if let Some(off) = goto {
                             if let Some(doc) = self.docs.get(self.active) {
                                 let (doc_id, text) = (doc.id, doc.text.clone());
                                 self.goto_char(ctx, doc_id, off, off, &text);
                                 self.toc_goto = Some((doc_id, off));
+                                self.active_toc_off = Some(off);
                                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("preview-scroll-target"), off));
                                 ctx.request_repaint();
                             }
@@ -3313,13 +4111,18 @@ impl eframe::App for App {
                             }
                         });
                         if let Some(i) = pick_tab {
-                            self.active = i;
+                            self.switch_to_tab(i);
+                            self.persist_session();
                         }
                         if let Some(p) = open_disk {
                             self.open_path(&p);
                         }
                     }
                 });
+            let new_tw = toc_out.response.rect.width();
+            if new_tw >= 140.0 && (new_tw - self.toc_width).abs() > 2.0 {
+                self.toc_width = new_tw;
+            }
         }
 
         // ---- vung chinh: editor / preview ----
@@ -3437,6 +4240,9 @@ impl eframe::App for App {
                             .desired_width((view_w - gw - 30.0).max(120.0))
                             .code_editor();
                         let out = te.show(ui);
+                        if out.response.changed() {
+                            doc.maybe_snapshot_typing();
+                        }
                         if let Some(range) = out.cursor_range {
                             let a = range.primary.ccursor.index;
                             let b = range.secondary.ccursor.index;
@@ -3617,9 +4423,14 @@ impl eframe::App for App {
 
         if show_editor && show_preview {
             let avail_w = ctx.available_rect().width();
-            egui::SidePanel::left("editor-panel")
+            let def_split_w = if self.split_width > 180.0 {
+                self.split_width.clamp(180.0, (avail_w - 220.0).max(220.0))
+            } else {
+                (avail_w * 0.5).clamp(220.0, 680.0)
+            };
+            let ed_out = egui::SidePanel::left("editor-panel")
                 .resizable(true)
-                .default_width((avail_w * 0.5).clamp(220.0, 680.0))
+                .default_width(def_split_w)
                 .width_range(180.0..=(avail_w - 220.0).max(220.0))
                 .frame(
                     egui::Frame::default()
@@ -3630,6 +4441,10 @@ impl eframe::App for App {
                 .show(ctx, |ui| {
                     editor_ui(self, ui);
                 });
+            let new_sw = ed_out.response.rect.width();
+            if new_sw >= 180.0 && (new_sw - self.split_width).abs() > 2.0 {
+                self.split_width = new_sw;
+            }
         }
 
         let central_bg = if show_preview { canvas_fill(self.dark) } else { content_fill(self.dark) };
@@ -3674,9 +4489,26 @@ impl eframe::App for App {
                     } else {
                         false
                     };
-                    // Do be rong khung nhin BEN NGOAI ScrollArea; kich thuoc mem deo theo cua so de text flow tu do
-                    let pv = compute_preview_layout(ui.available_width());
+                    // Truyen tuy chon cong thuc & code wrap & font doc vao ctx.data cho render_blocks
+                    let (math_ov, code_ov) = self
+                        .docs
+                        .get(self.active)
+                        .map(|d| (d.math_overrides.clone(), d.code_wrap_overrides.clone()))
+                        .unwrap_or_default();
+                    let math_latex_flag = self.math_mode_latex;
+                    let rfont = reading_font_family(&self.reading_font);
+                    ctx.data_mut(|d| {
+                        d.insert_temp(egui::Id::new("md-math-latex"), math_latex_flag);
+                        d.insert_temp(egui::Id::new("md-math-overrides"), math_ov);
+                        d.insert_temp(egui::Id::new("md-code-wrap-overrides"), code_ov);
+                        d.remove::<Vec<u64>>(egui::Id::new("md-math-toggle-req"));
+                        d.remove::<Vec<u64>>(egui::Id::new("md-code-wrap-req"));
+                        d.remove::<Vec<(usize, f32)>>(egui::Id::new("preview-heading-ys"));
+                    });
+                    // Do be rong khung nhin BEN NGOAI ScrollArea; theo muc do rong da chon
+                    let pv = compute_preview_layout_mode(ui.available_width(), &self.page_width);
                     let pv_out = pv_scroll.show(ui, |ui| {
+                            ui.style_mut().text_styles.insert(egui::TextStyle::Body, FontId::new(14.5, rfont.clone()));
                             ui.set_width(pv.viewport_w);
                             ui.set_max_width(pv.viewport_w);
                             egui::Frame::default()
@@ -3693,6 +4525,47 @@ impl eframe::App for App {
                                     render_blocks(ui, &ast, &doc_dir, &mut preview_actions, &mut seed, &mut self.img_cache, self.zoom, false);
                                 });
                         });
+                    // Xu ly yeu cau chuyen doi MathType/LaTeX hoac ngat dong code block cuc bo
+                    let math_reqs: Option<Vec<u64>> = ctx.data_mut(|d| {
+                        let v = d.get_temp::<Vec<u64>>(egui::Id::new("md-math-toggle-req"));
+                        d.remove::<Vec<u64>>(egui::Id::new("md-math-toggle-req"));
+                        v
+                    });
+                    let code_reqs: Option<Vec<u64>> = ctx.data_mut(|d| {
+                        let v = d.get_temp::<Vec<u64>>(egui::Id::new("md-code-wrap-req"));
+                        d.remove::<Vec<u64>>(egui::Id::new("md-code-wrap-req"));
+                        v
+                    });
+                    if let Some(doc) = self.docs.get_mut(self.active) {
+                        if let Some(reqs) = math_reqs {
+                            for mid in reqs {
+                                if !doc.math_overrides.remove(&mid) {
+                                    doc.math_overrides.insert(mid);
+                                }
+                            }
+                            ctx.request_repaint();
+                        }
+                        if let Some(reqs) = code_reqs {
+                            for cid in reqs {
+                                if !doc.code_wrap_overrides.remove(&cid) {
+                                    doc.code_wrap_overrides.insert(cid);
+                                }
+                            }
+                            ctx.request_repaint();
+                        }
+                    }
+                    // Cap nhat muc luc dang sang theo vi tri cuon
+                    let h_ys: Vec<(usize, f32)> = ctx.data(|d| d.get_temp(egui::Id::new("preview-heading-ys"))).unwrap_or_default();
+                    if !h_ys.is_empty() {
+                        let threshold = pv_out.inner_rect.top() + 90.0;
+                        let mut cur_off = h_ys[0].0;
+                        for (off, hy) in h_ys {
+                            if hy <= threshold {
+                                cur_off = off;
+                            }
+                        }
+                        self.active_toc_off = Some(cur_off);
+                    }
                     let pv_y = pv_out.state.offset.y;
                     let pv_scrollable = (pv_out.content_size.y - pv_out.inner_rect.height()).max(0.0);
                     let pv_max = pv_scrollable.max(1.0);
@@ -3818,12 +4691,18 @@ fn main() {
     let session = load_session();
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png"))
         .expect("icon png hop le");
+    let mut vp = egui::ViewportBuilder::default()
+        .with_title(APP_TITLE)
+        .with_inner_size(session.window_size.unwrap_or([1280.0, 820.0]))
+        .with_min_inner_size([720.0, 480.0])
+        .with_icon(Arc::new(icon));
+    if let Some(pos) = session.window_pos {
+        if pos[0] > -2000.0 && pos[1] > -2000.0 && pos[0] < 6000.0 && pos[1] < 4000.0 {
+            vp = vp.with_position(pos);
+        }
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(APP_TITLE)
-            .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([720.0, 480.0])
-            .with_icon(Arc::new(icon)),
+        viewport: vp,
         ..Default::default()
     };
     let result = eframe::run_native(
@@ -4309,5 +5188,133 @@ Doan cuoi cung phai luon wrap gon trong chieu rong giay, khong bi keo phinh theo
         assert_eq!(cursor_char, 0);
         run_step(&ctx, None, false, &mut cursor_char, &mut ed_last_y, &mut ed_scrollable_y, &mut pending_ed_y);
         assert_eq!(ed_last_y, 0.0);
+    }
+
+    #[test]
+    fn session_v080_roundtrip_and_backwards_compat() {
+        // 1. Doc file session.json kieu cu v0.7.10 khong co truong moi
+        let legacy_json = r#"{"files":["a.md"],"dark":true,"restore":true,"zoom":1.1}"#;
+        let parsed: Session = serde_json::from_str(legacy_json).expect("tuong thich nguoc v0.7.10");
+        assert_eq!(parsed.files, vec!["a.md".to_string()]);
+        assert!(parsed.dark);
+        assert_eq!(parsed.reading_font, "sans");
+        assert_eq!(parsed.page_width, "comfortable");
+        assert_eq!(parsed.math_mode, "mathtype");
+        assert!(parsed.show_toc);
+        assert!(parsed.ribbon_open);
+        assert!(parsed.per_file_state.is_empty());
+
+        // 2. Luu & doc lai day du lich su tab + view type rieng cho tung file
+        let mut pfs = HashMap::new();
+        pfs.insert(
+            norm_path_key(Path::new("C:\\Docs\\BaoCao.md")),
+            FileViewState { view: "split".into(), math_mode: "latex".into() },
+        );
+        pfs.insert(
+            norm_path_key(Path::new("C:\\Docs\\GhiChu.md")),
+            FileViewState { view: "edit".into(), math_mode: "mathtype".into() },
+        );
+        let s = Session {
+            files: vec!["C:\\Docs\\BaoCao.md".into(), "C:\\Docs\\GhiChu.md".into()],
+            active_file: Some("C:\\Docs\\GhiChu.md".into()),
+            closed: vec!["C:\\Docs\\Cu.md".into()],
+            per_file_state: pfs,
+            dark: false,
+            theme_mode: "sepia".into(),
+            reading_font: "serif".into(),
+            page_width: "compact".into(),
+            math_mode: "mathtype".into(),
+            restore: true,
+            zoom: 1.2,
+            recent: vec!["C:\\Docs\\BaoCao.md".into()],
+            autosave: true,
+            accent: 1,
+            word_wrap: true,
+            sync_scroll: false,
+            show_toc: true,
+            sidebar_tab: 1,
+            ribbon_open: true,
+            toc_width: 260.0,
+            split_width: 540.0,
+            window_size: Some([1440.0, 900.0]),
+            window_pos: Some([100.0, 80.0]),
+        };
+        let raw = serde_json::to_string(&s).unwrap();
+        let back: Session = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back.active_file.as_deref(), Some("C:\\Docs\\GhiChu.md"));
+        assert_eq!(back.closed, vec!["C:\\Docs\\Cu.md".to_string()]);
+        assert_eq!(back.theme_mode, "sepia");
+        assert_eq!(back.reading_font, "serif");
+        assert_eq!(back.page_width, "compact");
+        assert_eq!(back.window_size, Some([1440.0, 900.0]));
+        assert_eq!(
+            back.per_file_state.get(&norm_path_key(Path::new("C:\\Docs\\BaoCao.md"))),
+            Some(&FileViewState { view: "split".into(), math_mode: "latex".into() })
+        );
+    }
+
+    #[test]
+    fn doc_undo_redo_multi_step() {
+        let mut d = Doc {
+            id: 1,
+            path: None,
+            text: "A".into(),
+            saved_text: "A".into(),
+            last_snap_text: "A".into(),
+            enc: Enc::Utf8,
+            mtime: None,
+            ast: vec![],
+            toc: vec![],
+            ast_hash: 0,
+            cursor_char: 0,
+            sel_start: 0,
+            sel_end: 0,
+            undo_stack: vec![],
+            redo_stack: vec![],
+            last_snap_time: Instant::now(),
+            math_overrides: HashSet::new(),
+            code_wrap_overrides: HashSet::new(),
+        };
+        d.text = "AB".into();
+        d.push_undo();
+        d.text = "ABC".into();
+        d.push_undo();
+        assert!(d.undo());
+        assert_eq!(d.text, "AB");
+        assert!(d.undo());
+        assert_eq!(d.text, "A");
+        assert!(!d.undo());
+        assert!(d.redo());
+        assert_eq!(d.text, "AB");
+        assert!(d.redo());
+        assert_eq!(d.text, "ABC");
+    }
+
+    #[test]
+    fn page_width_modes_respect_bounds() {
+        let c = compute_preview_layout_mode(1400.0, "compact");
+        let m = compute_preview_layout_mode(1400.0, "comfortable");
+        let f = compute_preview_layout_mode(1400.0, "full");
+        assert!(c.paper_w <= 761.0, "compact={}", c.paper_w);
+        assert!(m.paper_w <= 981.0 && m.paper_w > c.paper_w, "comfort={}", m.paper_w);
+        assert!(f.paper_w > m.paper_w && f.paper_w > 1200.0, "full={}", f.paper_w);
+    }
+
+    #[test]
+    fn math_multiline_newline_layout() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut h_one = 0.0_f32;
+        let mut h_two = 0.0_f32;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let one = math::layout(ctx, "a = 1", true, 18.0, Color32::BLACK);
+            let two = math::layout(ctx, "a = 1 \\\\ b = 2", true, 18.0, Color32::BLACK);
+            h_one = one.asc + one.desc;
+            h_two = two.asc + two.desc;
+        });
+        assert!(
+            h_two > h_one * 1.6,
+            "cong thuc 2 dong phai cao hon 1 dong: one={h_one} two={h_two}"
+        );
     }
 }

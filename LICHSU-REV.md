@@ -2,6 +2,7 @@
 
 | Bản | Nội dung chính | Vị trí lưu |
 |---|---|---|
+| v0.8.0 | Lưu lịch sử tab (30 tệp), khôi phục phiên ghép file Explorer, lưu riêng `view type` + chế độ công thức cho từng tệp; công thức serif `Cambria Math` + nút chuyển `MathType ⇄ LaTeX`; GUI 2 tầng mới (nhãn Xuất, Sepia, chọn Font & Độ rộng trang, Undo/Redo 100 bước); Mục lục tự sáng + thu/mở nhánh; Bảng lệnh nhanh mới (`@`, `:`, không dấu); sửa lỗi `Ctrl+Shift+P`/`Ctrl+P`, `$` tiền tệ HTML/PDF, ngắt dòng khối mã; chuyển build sang `D:\dev\Markdown Tabs\` | Kho này |
 | v0.7.10 | Bỏ thanh cuộn ngang bảng và lỗi lưu vết cột của `Grid`; tổng độ rộng các cột luôn khớp 100% bề rộng khung xem và tự co giãn (auto-resize) khi thay đổi kích thước cửa sổ | Kho này |
 | v0.7.9 | Bỏ giới hạn cố định khổ giấy `840 px` để text flow chạy tự do theo cửa sổ hiển thị; phân bổ độ rộng cột bảng theo nội dung thực tế | Kho này |
 | v0.7.8 | Bổ sung điều hướng bàn phím `Home`, `End`, `Page Up`, `Page Down`, `Shift+Page Up` (lên đầu file) và `Shift+Page Down` (xuống tận cùng) cho cả Xem trước, Soạn thảo, Chia đôi và Trang bắt đầu; cập nhật bảng phím tắt `F1` và thêm 4 unit test kiểm chứng | Kho này |
