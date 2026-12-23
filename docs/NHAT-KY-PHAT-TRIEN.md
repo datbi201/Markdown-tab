@@ -90,3 +90,20 @@ Ghi lại theo thứ tự thời gian các mốc phân tích, quyết định k�
    - **Word COM thật:** `Test-Xuat-file_v1.0.0.docx` (`4` trang, `3` bảng, `9` `InlineShapes`, `22` `OMaths`).
    - **Edge thật:** `Test-Xuat-file_v1.0.0.html` (`D:\dev\Markdown Tabs\screenshots\html-v1.0.0.png`).
    - **PDF sạch thật:** `Test-v1.0.0-Clean.pdf` (`45,099` bytes, magic `%PDF-`).
+
+---
+
+## 2026-12-23 — Sửa lỗi giao diện & phát hành v1.0.1
+
+### Nguyên nhân & khắc phục
+1. **Sao lưu v1.0.0:** chép `01_REPO_GITHUB\src-rust` (`26/26` tệp, trừ `target`) sang `03_ONEDRIVE_BACKUP\legacy_versions\MarkdownTabs_Rust_v1.0.0_src`.
+2. **Mục lục bên trái che chữ (`src-rust/src/main.rs`):** do `rect_filled` được gọi sau `ui.horizontal(...)` nên vẽ đè lên nhãn tiêu đề. Đã giữ chỗ 2 slot `Shape::Noop` (`bg_slot`, `bar_slot`) trước khi vẽ nhãn chữ, đổi nền sang `ac.gamma_multiply(0.12)` (sáng) / `0.22` (tối), thanh dọc `3.0 px` và pha màu chữ tương phản cao (`mix(base_ink, ac, 0.55 / 0.72)`).
+3. **Nút Xuất dính sát & thiếu hiệu ứng hover (`src-rust/src/features.rs`):** thêm hàm `toolbar_chip` (nền, viền bo góc `6.5`, đổi màu khi di chuột, con trỏ `PointingHand`) và thay dải phẳng cũ bằng các thẻ tách biệt (`item_spacing.x = 5.0`) cho `Word`, `PDF`, `MD`, `HTML`, `In`, `Lô…` và nút `MathType ⇄ LaTeX`; đồng thời dọn nhánh màu thừa trong `toolbar_chip` và bổ sung `PointingHand` cho `ibtn_w` / `icon_menu_impl`.
+4. **Nút ký hiệu `Ω ▾` không thấy biểu tượng (`src-rust/src/features.rs`):** `icon_menu_impl` chưa xử lý tiền tố `text:` như `ibtn_w`. Đã thêm nhánh vẽ chữ trực tiếp căn giữa tại `rect.left() + 14.5`; font `InterSemiBold` fallback về `DejaVuSans-Bold` đầy đủ ký tự Hy Lạp `Ω`.
+5. **Sọc xen kẽ bảng Xem trước (`src-rust/src/main.rs`):** thu gọn đệm dọc `2.0 → 1.0` và dùng màu phủ mờ dịu theo từng theme (Sáng alpha `9`, Sepia alpha `14`, Tối alpha `10`).
+
+### Bằng chứng kiểm thử thực tế
+- `cargo test --release`: **53/53 bài đạt (0 lỗi, 1.13s, 3 cảnh báo cũ)** (`D:\dev\Markdown Tabs\logs\test-v1.0.1.log`).
+- `cargo build --release`: hoàn tất (`21.87s`, `D:\dev\Markdown Tabs\logs\build-v1.0.1.log`).
+- `MarkdownTabs.exe`: `14,129,152` bytes tại `D:\dev\Markdown Tabs\runtime\MarkdownTabs.exe`.
+- Gói phát hành: `03_ONEDRIVE_BACKUP\releases\MarkdownTabs-Rust_v1.0.1.zip` (`6,422,797` bytes, 9 tệp).

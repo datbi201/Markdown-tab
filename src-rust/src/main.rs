@@ -39,7 +39,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "1.0.0-rust";
+const VERSION: &str = "1.0.1-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -1712,10 +1712,17 @@ fn render_blocks(
                                 },
                             );
                             if let Some(idx) = bg_idx {
-                                let r = row_resp.response.rect.expand2(egui::vec2(2.0, 2.0));
+                                let r = row_resp.response.rect.expand2(egui::vec2(2.0, 1.0));
+                                let stripe_col = if ui.visuals().dark_mode {
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+                                } else if is_sepia() {
+                                    egui::Color32::from_rgba_unmultiplied(120, 88, 44, 14)
+                                } else {
+                                    egui::Color32::from_rgba_unmultiplied(15, 23, 42, 9)
+                                };
                                 ui.painter().set(
                                     idx,
-                                    egui::Shape::rect_filled(r, egui::Rounding::same(3.0), ui.visuals().faint_bg_color),
+                                    egui::Shape::rect_filled(r, egui::Rounding::same(3.0), stripe_col),
                                 );
                             }
                         };
@@ -4190,7 +4197,6 @@ impl eframe::App for App {
                         let mut toggle_branch: Option<usize> = None;
                         let active_off = self.active_toc_off;
                         let ac = accent(self.dark);
-                        let soft = accent_soft(self.dark);
                         if let Some(doc) = self.docs.get(self.active) {
                             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                                 if doc.toc.is_empty() {
@@ -4215,6 +4221,9 @@ impl eframe::App for App {
                                     let has_child = doc.toc.get(idx + 1).map_or(false, |nx| nx.level > e.level);
                                     let is_active = active_off == Some(e.char_offset);
                                     let indent = (e.level.saturating_sub(1)) as f32 * 13.0;
+                                    // Giu cho nen O PHIA SAU chu (truoc khi ve horizontal) de khong bao gio che mat chu!
+                                    let bg_slot = ui.painter().add(egui::Shape::Noop);
+                                    let bar_slot = ui.painter().add(egui::Shape::Noop);
                                     let row_resp = ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 3.0;
                                         ui.add_space(indent);
@@ -4230,7 +4239,8 @@ impl eframe::App for App {
                                         if e.level == 1 || is_active {
                                             txt = txt.font(FontId::new(13.0, egui::FontFamily::Name("InterSemiBold".into())));
                                         }
-                                        txt = txt.color(if is_active { ac } else { ui.visuals().text_color() });
+                                        let base_ink = ui.visuals().text_color();
+                                        txt = txt.color(if is_active { mix(base_ink, ac, if self.dark { 0.72 } else { 0.55 }) } else { base_ink });
                                         let r = ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click()));
                                         let r = r.on_hover_text(&e.title).on_hover_cursor(egui::CursorIcon::PointingHand);
                                         if r.clicked() {
@@ -4238,16 +4248,21 @@ impl eframe::App for App {
                                         }
                                         r
                                     });
-                                    let full_r = row_resp.response.rect.expand2(egui::vec2(2.0, 1.0));
+                                    let full_r = row_resp.response.rect.expand2(egui::vec2(3.0, 1.5));
                                     if is_active {
-                                        ui.painter().rect_filled(full_r, 4.0, soft);
-                                        ui.painter().rect_filled(
-                                            egui::Rect::from_min_size(full_r.left_top(), egui::vec2(3.0, full_r.height())),
-                                            1.5,
-                                            ac,
+                                        let act_bg = ac.gamma_multiply(if self.dark { 0.22 } else { 0.12 });
+                                        ui.painter().set(bg_slot, egui::Shape::rect_filled(full_r, 5.0, act_bg));
+                                        ui.painter().set(
+                                            bar_slot,
+                                            egui::Shape::rect_filled(
+                                                egui::Rect::from_min_size(full_r.left_top(), egui::vec2(3.0, full_r.height())),
+                                                1.5,
+                                                ac,
+                                            ),
                                         );
                                     } else if row_resp.inner.hovered() {
-                                        ui.painter().rect_filled(full_r, 4.0, soft);
+                                        let hov_bg = ac.gamma_multiply(if self.dark { 0.12 } else { 0.065 });
+                                        ui.painter().set(bg_slot, egui::Shape::rect_filled(full_r, 5.0, hov_bg));
                                     }
                                 }
                             });

@@ -99,11 +99,47 @@ pub fn ibtn_w(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, enabled: bool,
             icons::paint(painter, egui::Rect::from_center_size(rect.center(), egui::vec2(19.0, 19.0)), icon, col);
         }
     }
-    resp.on_hover_text(tip)
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
 }
 
 pub fn ibtn(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, enabled: bool, selected: bool) -> egui::Response {
     ibtn_w(ui, icon, tip, hue, enabled, selected, 32.0)
+}
+
+/// Nut nhan van ban tach biet co vien nhe va hieu ung hover ro rang cho thanh cong cu.
+fn toolbar_chip(
+    ui: &mut egui::Ui,
+    label: &str,
+    tip: &str,
+    fg: Color32,
+    base_bg: Color32,
+    hover_bg: Color32,
+    base_stroke: Color32,
+    hover_stroke: Color32,
+) -> bool {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::new(12.0, egui::FontFamily::Name("InterSemiBold".into())),
+        fg,
+    );
+    let w = (galley.size().x + 16.0).max(36.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 26.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hovered = resp.hovered();
+        let bg = if hovered { hover_bg } else { base_bg };
+        let st = if hovered { hover_stroke } else { base_stroke };
+        let p = ui.painter();
+        p.rect_filled(rect, egui::Rounding::same(6.5), bg);
+        p.rect_stroke(rect, egui::Rounding::same(6.5), egui::Stroke::new(1.0_f32, st));
+        p.galley(
+            egui::pos2(rect.center().x - galley.size().x / 2.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            fg,
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
+        .clicked()
 }
 
 fn icon_menu_impl(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, close: egui::PopupCloseBehavior, add: impl FnOnce(&mut egui::Ui)) {
@@ -130,10 +166,20 @@ fn icon_menu_impl(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, close: egu
             painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, mix(bg, ac, 0.55)));
         }
         let col = if open || hovered { ac } else if dark { rgb(203, 213, 225) } else { rgb(51, 65, 85) };
-        icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.left() + 14.5, rect.center().y), egui::vec2(17.5, 17.5)), icon, col);
+        if let Some(t) = icon.strip_prefix("text:") {
+            painter.text(
+                egui::pos2(rect.left() + 14.5, rect.center().y),
+                egui::Align2::CENTER_CENTER,
+                t,
+                FontId::new(15.0, egui::FontFamily::Name("InterSemiBold".into())),
+                col,
+            );
+        } else {
+            icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.left() + 14.5, rect.center().y), egui::vec2(17.5, 17.5)), icon, col);
+        }
         icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.right() - 7.5, rect.center().y + 0.5), egui::vec2(8.0, 8.0)), "chev", ui.visuals().weak_text_color());
     }
-    let r = r.on_hover_text(tip);
+    let r = r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
     if r.clicked() {
         ui.memory_mut(|m| m.toggle_popup(id));
     }
@@ -1395,33 +1441,37 @@ impl App {
 
                     vsep(ui);
 
-                    // Nhom 2: 5 nut Xuat nhanh co NHAN NGAN + mau nhan xanh nhe
-                    let exp_bg = if dark { egui::Color32::from_rgba_unmultiplied(56, 189, 248, 28) } else { egui::Color32::from_rgba_unmultiplied(3, 105, 161, 20) };
+                    // Nhom 2: Cac nut Xuat tach biet ro rang, co vien nhe & hieu ung hover
                     let exp_fg = if dark { rgb(125, 211, 252) } else { rgb(3, 105, 161) };
-                    egui::Frame::default()
-                        .fill(exp_bg)
-                        .rounding(egui::Rounding::same(7.0))
-                        .inner_margin(egui::Margin::symmetric(4.0, 1.0))
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            let mut ebtn = |label: &str, tip: &str| {
-                                ui.add(egui::Button::new(RichText::new(label).size(12.0).strong().color(exp_fg)).frame(false).min_size(egui::vec2(0.0, 24.0)))
-                                    .on_hover_text(tip)
-                                    .clicked()
-                            };
-                            if ebtn("Word", "Tùy chọn & Xuất Word (.docx) — A4/Letter, Header/Footer, TOC, OMML") { self.export_docx(); }
-                            if ebtn("PDF", "Xuất PDF sạch (.pdf) trực tiếp qua Edge/Chrome headless") { self.export_pdf_direct(ctx); }
-                            if ebtn("MD", "Xuất bản sao Markdown (.md)") { self.export_md(); }
-                            if ebtn("HTML", "Xuất HTML (.html) độc lập (Mục lục nổi, 3 giao diện, MathType/LaTeX)") { self.export_html(); }
-                            if ebtn("In", "In tài liệu (Ctrl+P)") { self.export_pdf(ctx); }
-                            if ebtn("Lô…", "Xuất hàng loạt nhiều tab / cả thư mục") {
-                                if let Some(dir) = self.docs.get(self.active).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) {
-                                    self.batch_cfg.out_dir = dir.join("exports");
-                                }
-                                self.batch_report.clear();
-                                self.batch_open = true;
+                    let exp_bg = if dark { egui::Color32::from_rgba_unmultiplied(56, 189, 248, 22) } else { rgb(240, 247, 255) };
+                    let exp_hov = if dark { egui::Color32::from_rgba_unmultiplied(56, 189, 248, 52) } else { rgb(219, 234, 254) };
+                    let exp_bd = if dark { egui::Color32::from_rgba_unmultiplied(56, 189, 248, 60) } else { rgb(186, 216, 246) };
+                    let exp_bd_hov = if dark { rgb(125, 211, 252) } else { rgb(3, 105, 161) };
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        if toolbar_chip(ui, "Word", "Tùy chọn & Xuất Word (.docx) — A4/Letter, Header/Footer, TOC, OMML", exp_fg, exp_bg, exp_hov, exp_bd, exp_bd_hov) {
+                            self.export_docx();
+                        }
+                        if toolbar_chip(ui, "PDF", "Xuất PDF sạch (.pdf) trực tiếp qua Edge/Chrome headless", exp_fg, exp_bg, exp_hov, exp_bd, exp_bd_hov) {
+                            self.export_pdf_direct(ctx);
+                        }
+                        if toolbar_chip(ui, "MD", "Xuất bản sao Markdown (.md)", exp_fg, exp_bg, exp_hov, exp_bd, exp_bd_hov) {
+                            self.export_md();
+                        }
+                        if toolbar_chip(ui, "HTML", "Xuất HTML (.html) độc lập (Mục lục nổi, 3 giao diện, MathType/LaTeX)", exp_fg, exp_bg, exp_hov, exp_bd, exp_bd_hov) {
+                            self.export_html();
+                        }
+                        if toolbar_chip(ui, "In", "In tài liệu (Ctrl+P)", exp_fg, exp_bg, exp_hov, exp_bd, exp_bd_hov) {
+                            self.export_pdf(ctx);
+                        }
+                        if toolbar_chip(ui, "Lô…", "Xuất hàng loạt nhiều tab / cả thư mục", exp_fg, exp_bg, exp_hov, exp_bd, exp_bd_hov) {
+                            if let Some(dir) = self.docs.get(self.active).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) {
+                                self.batch_cfg.out_dir = dir.join("exports");
                             }
-                        });
+                            self.batch_report.clear();
+                            self.batch_open = true;
+                        }
+                    });
 
                     vsep(ui);
 
@@ -1537,14 +1587,23 @@ impl App {
                             });
                             let mlbl = if self.math_mode_latex { "LaTeX" } else { "MathType" };
                             let mcol = if self.math_mode_latex { AMBER } else { m_fg };
-                            let mb = ui.add(
-                                egui::Button::new(RichText::new(mlbl).size(11.5).strong().color(mcol))
-                                    .fill(content_fill(dark))
-                                    .stroke(egui::Stroke::new(1.0_f32, if self.math_mode_latex { AMBER } else { border_color(dark) }))
-                                    .rounding(egui::Rounding::same(6.0))
-                                    .min_size(egui::vec2(64.0, 22.0)),
-                            );
-                            if mb.on_hover_text("Chuyển hiển thị công thức: MathType (dựng đẹp) ⇄ LaTeX (mã gốc) cho tệp này (Alt+M)").clicked() {
+                            let m_base = content_fill(dark);
+                            let m_hov = if self.math_mode_latex {
+                                AMBER.gamma_multiply(if dark { 0.24 } else { 0.14 })
+                            } else {
+                                m_fg.gamma_multiply(if dark { 0.24 } else { 0.12 })
+                            };
+                            let m_bd = if self.math_mode_latex { AMBER } else { border_color(dark) };
+                            if toolbar_chip(
+                                ui,
+                                mlbl,
+                                "Chuyển hiển thị công thức: MathType (dựng đẹp) ⇄ LaTeX (mã gốc) cho tệp này (Alt+M)",
+                                mcol,
+                                m_base,
+                                m_hov,
+                                m_bd,
+                                mcol,
+                            ) {
                                 toggle_math = true;
                             }
                         });
