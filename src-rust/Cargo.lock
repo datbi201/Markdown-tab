@@ -1906,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "markdown-tabs"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "arboard",
  "eframe",

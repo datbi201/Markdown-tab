@@ -59,54 +59,64 @@ fn short_name(p: &str, max: usize) -> String {
 }
 
 // ---------------------------------------------------------------- nut bieu tuong
-/// Nut bieu tuong 32x32: chi co hinh, ten hien trong tooltip khi re chuot.
-/// `icon` bat dau bang "text:" thi ve chu thay vi hinh (vi du "text:Aa", "text:100%").
+/// Nut bieu tuong 32x30 voi hieu ung hover muot (kieu Fragma-UI).
+/// `icon` bat dau bang "text:" thi ve chu thay vi hinh (vi du "text:Aa", "text:$x$").
 pub fn ibtn_w(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, enabled: bool, selected: bool, width: f32) -> egui::Response {
     let dark = ui.visuals().dark_mode;
+    let sepia = is_sepia();
+    let pal = ui_tokens::palette(dark, sepia);
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), sense);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), sense);
     if ui.is_rect_visible(rect) {
         let ac = accent(dark);
-        let hovered = resp.hovered() && enabled;
+        let ht = ui_tokens::smooth_hover(
+            ui.ctx(),
+            ui.make_persistent_id(("ibtn-hov", icon, tip)),
+            resp.hovered() && enabled,
+        );
         let bg = if selected {
-            accent_soft(dark)
-        } else if hovered {
-            mix(chrome_fill(dark), ac, if dark { 0.20 } else { 0.11 })
+            ac.gamma_multiply(if dark { 0.22 } else { 0.12 })
+        } else if ht > 0.01 {
+            mix(Color32::TRANSPARENT, ac, ht * (if dark { 0.16 } else { 0.09 }))
         } else {
             Color32::TRANSPARENT
         };
         let painter = ui.painter();
-        if bg != Color32::TRANSPARENT {
-            painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
-        }
         if selected {
-            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, mix(bg, ac, 0.55)));
+            painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
+            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, ac.gamma_multiply(0.55)));
+        } else if ht > 0.01 {
+            painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
+            painter.rect_stroke(
+                rect,
+                egui::Rounding::same(8.0),
+                egui::Stroke::new(1.0_f32, pal.hairline_strong.gamma_multiply(ht * 0.65)),
+            );
         }
         let _ = hue;
-        let mut col = if selected || hovered {
+        let base_col = if selected {
             ac
-        } else if dark {
-            rgb(203, 213, 225)
+        } else if ht > 0.01 {
+            mix(pal.ink_muted, ac, ht * 0.85)
         } else {
-            rgb(51, 65, 85)
+            pal.ink_muted
         };
-        if !enabled {
-            col = col.gamma_multiply(0.35);
-        }
+        let col = if enabled { base_col } else { base_col.gamma_multiply(0.32) };
         if let Some(t) = icon.strip_prefix("text:") {
-            painter.text(rect.center(), egui::Align2::CENTER_CENTER, t, FontId::new(13.0, egui::FontFamily::Name("InterSemiBold".into())), col);
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, t, FontId::new(12.5, egui::FontFamily::Name("InterSemiBold".into())), col);
         } else {
-            icons::paint(painter, egui::Rect::from_center_size(rect.center(), egui::vec2(19.0, 19.0)), icon, col);
+            icons::paint(painter, egui::Rect::from_center_size(rect.center(), egui::vec2(17.5, 17.5)), icon, col);
         }
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
+    let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
+    resp.on_hover_text(tip)
 }
 
 pub fn ibtn(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, enabled: bool, selected: bool) -> egui::Response {
-    ibtn_w(ui, icon, tip, hue, enabled, selected, 32.0)
+    ibtn_w(ui, icon, tip, hue, enabled, selected, 27.0)
 }
 
-/// Nut nhan van ban tach biet co vien nhe va hieu ung hover ro rang cho thanh cong cu.
+/// Nut nhan van ban tach biet co vien nhe va hieu ung hover muot cho thanh cong cu.
 fn toolbar_chip(
     ui: &mut egui::Ui,
     label: &str,
@@ -122,17 +132,19 @@ fn toolbar_chip(
         FontId::new(12.0, egui::FontFamily::Name("InterSemiBold".into())),
         fg,
     );
-    let w = (galley.size().x + 16.0).max(36.0);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 26.0), egui::Sense::click());
+    let w = (galley.size().x + 13.0).max(32.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 25.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
-        let hovered = resp.hovered();
-        let bg = if hovered { hover_bg } else { base_bg };
-        let st = if hovered { hover_stroke } else { base_stroke };
+        let ht = ui_tokens::smooth_hover(ui.ctx(), ui.make_persistent_id(("tchip-hov", label, tip)), resp.hovered());
+        let bg = mix(base_bg, hover_bg, ht);
+        let st = mix(base_stroke, hover_stroke, ht);
+        let press = if resp.is_pointer_button_down_on() { 0.8 } else { 0.0 };
+        let draw_r = rect.translate(egui::vec2(0.0, press));
         let p = ui.painter();
-        p.rect_filled(rect, egui::Rounding::same(6.5), bg);
-        p.rect_stroke(rect, egui::Rounding::same(6.5), egui::Stroke::new(1.0_f32, st));
+        p.rect_filled(draw_r, egui::Rounding::same(7.0), bg);
+        p.rect_stroke(draw_r, egui::Rounding::same(7.0), egui::Stroke::new(1.0_f32, st));
         p.galley(
-            egui::pos2(rect.center().x - galley.size().x / 2.0, rect.center().y - galley.size().y / 2.0),
+            egui::pos2(draw_r.center().x - galley.size().x / 2.0, draw_r.center().y - galley.size().y / 2.0),
             galley,
             fg,
         );
@@ -147,44 +159,51 @@ fn icon_menu_impl(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, close: egu
     let id = ui.make_persistent_id(("icmenu", tip));
     let open = ui.memory(|m| m.is_popup_open(id));
     let dark = ui.visuals().dark_mode;
+    let sepia = is_sepia();
+    let pal = ui_tokens::palette(dark, sepia);
     let ac = accent(dark);
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(40.0, 32.0), egui::Sense::click());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(35.0, 29.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
-        let hovered = r.hovered();
+        let ht = ui_tokens::smooth_hover(ui.ctx(), ui.make_persistent_id(("icm-hov", icon, tip)), r.hovered() || open);
         let bg = if open {
-            accent_soft(dark)
-        } else if hovered {
-            mix(chrome_fill(dark), ac, if dark { 0.20 } else { 0.11 })
+            ac.gamma_multiply(if dark { 0.22 } else { 0.12 })
+        } else if ht > 0.01 {
+            mix(Color32::TRANSPARENT, ac, ht * (if dark { 0.16 } else { 0.09 }))
         } else {
             Color32::TRANSPARENT
         };
         let painter = ui.painter();
-        if bg != Color32::TRANSPARENT {
-            painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
-        }
         if open {
-            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, mix(bg, ac, 0.55)));
+            painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
+            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, ac.gamma_multiply(0.55)));
+        } else if ht > 0.01 {
+            painter.rect_filled(rect, egui::Rounding::same(8.0), bg);
+            painter.rect_stroke(rect, egui::Rounding::same(8.0), egui::Stroke::new(1.0_f32, pal.hairline_strong.gamma_multiply(ht * 0.65)));
         }
-        let col = if open || hovered { ac } else if dark { rgb(203, 213, 225) } else { rgb(51, 65, 85) };
+        let col = if open {
+            ac
+        } else {
+            mix(pal.ink_muted, ac, ht * 0.85)
+        };
         if let Some(t) = icon.strip_prefix("text:") {
             painter.text(
-                egui::pos2(rect.left() + 14.5, rect.center().y),
+                egui::pos2(rect.left() + 13.0, rect.center().y),
                 egui::Align2::CENTER_CENTER,
                 t,
                 FontId::new(15.0, egui::FontFamily::Name("InterSemiBold".into())),
                 col,
             );
         } else {
-            icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.left() + 14.5, rect.center().y), egui::vec2(17.5, 17.5)), icon, col);
+            icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.left() + 13.0, rect.center().y), egui::vec2(16.5, 16.5)), icon, col);
         }
-        icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.right() - 7.5, rect.center().y + 0.5), egui::vec2(8.0, 8.0)), "chev", ui.visuals().weak_text_color());
+        icons::paint(painter, egui::Rect::from_center_size(egui::pos2(rect.right() - 6.5, rect.center().y + 0.5), egui::vec2(7.5, 7.5)), "chev", pal.ink_subtle);
     }
     let r = r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
     if r.clicked() {
         ui.memory_mut(|m| m.toggle_popup(id));
     }
     egui::popup_below_widget(ui, id, &r, close, |ui| {
-        ui.set_min_width(180.0);
+        ui.set_min_width(188.0);
         add(ui)
     });
 }
@@ -200,25 +219,34 @@ pub fn icon_menu_keep(ui: &mut egui::Ui, icon: &str, tip: &str, hue: f32, add: i
     icon_menu_impl(ui, icon, tip, hue, egui::PopupCloseBehavior::CloseOnClickOutside, add)
 }
 
-/// Nut trong thanh chon che do xem: hinh + chu (chu bo khi cua so hep).
+/// Nut trong thanh chon che do xem: nen pill truot duoc ve o lop cha (kieu Fragma-UI `SlidingTabs`).
 fn seg_btn(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool, tip: &str) -> (bool, egui::Rect) {
     let dark = ui.visuals().dark_mode;
-    let galley = ui.painter().layout_no_wrap(label.to_string(), FontId::proportional(13.5), Color32::PLACEHOLDER);
+    let sepia = is_sepia();
+    let pal = ui_tokens::palette(dark, sepia);
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::new(12.5, egui::FontFamily::Name("InterSemiBold".into())),
+        Color32::PLACEHOLDER,
+    );
     let text_w = if label.is_empty() { 0.0 } else { galley.size().x + 6.0 };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(8.0 + 15.0 + text_w + 8.0, 26.0), egui::Sense::click());
-    let ac = accent(dark);
-    let fg = if selected { if dark { rgb(10, 14, 22) } else { Color32::WHITE } } else { ui.visuals().text_color() };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(8.0 + 14.5 + text_w + 8.0, 26.0), egui::Sense::click());
+    let ht = ui_tokens::smooth_hover(ui.ctx(), ui.make_persistent_id(("seg-hov", icon, label)), resp.hovered());
+    let fg = if selected {
+        pal.ink
+    } else {
+        mix(pal.ink_muted, pal.ink, ht)
+    };
     let p = ui.painter();
-    if selected {
-        p.rect_filled(rect, egui::Rounding::same(8.0), ac);
-    } else if resp.hovered() {
-        p.rect_filled(rect, egui::Rounding::same(8.0), accent_soft(dark));
+    if !selected && ht > 0.01 {
+        p.rect_filled(rect.shrink(1.0), egui::Rounding::same(7.0), pal.ink.gamma_multiply(ht * if dark { 0.08 } else { 0.045 }));
     }
-    icons::paint(p, egui::Rect::from_center_size(egui::pos2(rect.left() + 8.0 + 7.5, rect.center().y), egui::vec2(15.0, 15.0)), icon, fg);
+    let ic_col = if selected { accent(dark) } else { fg };
+    icons::paint(p, egui::Rect::from_center_size(egui::pos2(rect.left() + 8.0 + 7.2, rect.center().y), egui::vec2(14.5, 14.5)), icon, ic_col);
     if !label.is_empty() {
-        p.galley(egui::pos2(rect.left() + 8.0 + 15.0 + 5.0, rect.center().y - galley.size().y / 2.0), galley, fg);
+        p.galley(egui::pos2(rect.left() + 8.0 + 14.5 + 5.0, rect.center().y - galley.size().y / 2.0), galley, fg);
     }
-    (resp.on_hover_text(tip).clicked(), rect)
+    (resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked(), rect)
 }
 
 pub fn slugify(title: &str) -> String {
@@ -986,55 +1014,71 @@ impl App {
 
     pub fn ui_ribbon(&mut self, ctx: &egui::Context) {
         let dark = self.dark;
+        let sepia = is_sepia();
+        let pal = ui_tokens::palette(dark, sepia);
         let ac = accent(dark);
+        let on_ac = ui_tokens::on_accent(dark);
         let wide = ctx.screen_rect().width();
 
-        // ---- HANG 1 (DUY NHAT): [M] + TAB TAI LIEU + "+" + TIM LENH + CHE DO XEM + MAU + SANG/TOI + ZEN ----
+        // ---- HANG 1 (HEADER HIEN DAI KIEU FRAGMA-UI): [M] + PILL TABS + "+" + TIM LENH + SLIDING SEGMENTED + MAU + THEME + ZEN ----
         egui::TopBottomPanel::top("unified-header")
             .frame(
                 egui::Frame::default()
-                    .fill(tabstrip_fill(dark))
-                    .stroke(egui::Stroke::new(1.0_f32, border_color(dark)))
-                    .inner_margin(egui::Margin { left: 8.0, right: 10.0, top: 4.0, bottom: 4.0 }),
+                    .fill(pal.tabstrip)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                    .inner_margin(egui::Margin { left: 10.0, right: 10.0, top: 6.0, bottom: 5.0 }),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(5.0, 0.0);
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
 
-                    // Nut logo [M] de an/hien thanh ben (Muc luc / Thu muc)
-                    let (mrect, mresp) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
-                    ui.painter().rect_filled(mrect, egui::Rounding::same(8.0), ac);
+                    // Nut logo [M] bo tron tinh te de an/hien thanh ben (Muc luc / Thu muc)
+                    let (mrect, mresp) = ui.allocate_exact_size(egui::vec2(29.0, 29.0), egui::Sense::click());
+                    let mhov = ui_tokens::smooth_hover(ctx, egui::Id::new("brand-m-hov"), mresp.hovered());
+                    let mbg = mix(ac, if dark { Color32::WHITE } else { Color32::BLACK }, mhov * 0.12);
+                    ui.painter().rect_filled(mrect, egui::Rounding::same(8.5), mbg);
+                    if self.show_toc {
+                        ui.painter().rect_stroke(mrect, egui::Rounding::same(8.5), egui::Stroke::new(1.0_f32, ac.gamma_multiply(0.35)));
+                    }
                     ui.painter().text(
                         mrect.center(),
                         egui::Align2::CENTER_CENTER,
                         "M",
                         FontId::new(15.0, egui::FontFamily::Name("InterSemiBold".into())),
-                        if dark { rgb(11, 15, 23) } else { Color32::WHITE },
+                        on_ac,
                     );
-                    if mresp.on_hover_text(format!("Markdown Tabs v{VERSION} — Bấm để ẩn/hiện Mục lục")).clicked() {
+                    if mresp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(format!("Markdown Tabs v{VERSION} — Bấm để ẩn/hiện thanh bên"))
+                        .clicked()
+                    {
                         self.show_toc = !self.show_toc;
                     }
 
-                    // Cum phai: do do rong thuc tu khung truoc (sua loi B5 - khong tinh cung so px)
-                    let compact = wide < 1100.0;
+                    // Cum phai: do do rong thuc tu khung truoc
+                    let compact = wide < 1120.0;
                     let measured_r = ctx
                         .data(|d| d.get_temp::<f32>(egui::Id::new("header-right-w")))
-                        .unwrap_or(if compact { 320.0 } else { 495.0 });
-                    let tab_area_w = (ui.available_width() - measured_r - 10.0).max(120.0);
+                        .unwrap_or(if compact { 330.0 } else { 540.0 });
+                    let tab_area_w = (ui.available_width() - measured_r - 12.0).max(120.0);
 
                     ui.allocate_ui_with_layout(
                         egui::vec2(tab_area_w, 30.0),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
+                            let scroll_max_w = (tab_area_w - 32.0).max(80.0);
                             egui::ScrollArea::horizontal()
                                 .id_salt("unified-tabs-scroll")
-                                .auto_shrink([false, true])
+                                .max_width(scroll_max_w)
+                                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                                .auto_shrink([true, true])
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        ui.spacing_mut().item_spacing.x = 5.0;
                                         let mut to_close: Option<usize> = None;
                                         let mut to_select: Option<usize> = None;
                                         let mut swap_tabs: Option<(usize, usize)> = None;
+                                        let mut active_tab_rect: Option<egui::Rect> = None;
                                         let mut order: Vec<usize> = (0..self.docs.len()).collect();
                                         order.sort_by_key(|&i| if self.docs[i].pinned { 0u8 } else { 1u8 });
                                         let mut drag_from: Option<usize> = ui.ctx().data(|d| d.get_temp(egui::Id::new("tab-drag-src")));
@@ -1049,40 +1093,58 @@ impl App {
                                             let dirty = doc.dirty();
                                             let selected = i == self.active;
                                             let full_name = doc.path.as_ref().map(|p| p.display().to_string());
-                                            let max_ch = if pinned { 14 } else { 22 };
+                                            let max_ch = if pinned { 12 } else if selected { 22 } else if self.docs.len() >= 3 { 14 } else { 20 };
                                             let base = if base.chars().count() > max_ch {
                                                 format!("{}…", base.chars().take(max_ch - 1).collect::<String>())
                                             } else {
                                                 base
                                             };
+                                            let tab_hovered = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new(("tab-hov-flag", doc.id)))).unwrap_or(false);
+                                            let ht = ui_tokens::smooth_hover(ctx, egui::Id::new(("tab-hov-anim", doc.id)), tab_hovered && !selected);
+                                            let tab_bg = if selected {
+                                                pal.elevated
+                                            } else if ht > 0.01 {
+                                                mix(Color32::TRANSPARENT, pal.elevated, ht * 0.65)
+                                            } else {
+                                                Color32::TRANSPARENT
+                                            };
+                                            let tab_stroke = if selected {
+                                                egui::Stroke::new(1.0_f32, pal.hairline_strong)
+                                            } else if ht > 0.01 {
+                                                egui::Stroke::new(1.0_f32, pal.hairline.gamma_multiply(ht))
+                                            } else {
+                                                egui::Stroke::NONE
+                                            };
                                             let frame = egui::Frame::default()
-                                                .fill(if selected { chrome_fill(dark) } else { Color32::TRANSPARENT })
-                                                .stroke(if selected {
-                                                    egui::Stroke::new(1.0_f32, border_color(dark))
-                                                } else {
-                                                    egui::Stroke::NONE
-                                                })
-                                                .rounding(egui::Rounding { nw: 8.0, ne: 8.0, sw: 0.0, se: 0.0 })
+                                                .fill(tab_bg)
+                                                .stroke(tab_stroke)
+                                                .rounding(egui::Rounding::same(8.0))
                                                 .inner_margin(egui::Margin::symmetric(9.0, 4.0));
                                             let tab_out = frame.show(ui, |ui| {
                                                 ui.horizontal(|ui| {
                                                     ui.spacing_mut().item_spacing.x = 5.0;
                                                     if pinned {
-                                                        ui.label(RichText::new("📌").size(11.0).color(ac));
+                                                        let (ir, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                                                        ui.painter().circle_filled(ir.center(), 3.6, ac);
                                                     } else {
-                                                        let (ir, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                                                        let ic_col = if selected { ac } else { ui.visuals().weak_text_color() };
+                                                        let (ir, _) = ui.allocate_exact_size(egui::vec2(13.5, 13.5), egui::Sense::hover());
+                                                        let ic_col = if selected { ac } else { pal.ink_subtle };
                                                         icons::paint(ui.painter(), ir, "file", ic_col);
                                                     }
                                                     if dirty {
                                                         let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
-                                                        ui.painter().circle_filled(dot.center(), 3.2, AMBER);
+                                                        let dcol = if dark { ui_tokens::STATUS_DIRTY_DARK } else { ui_tokens::STATUS_DIRTY_LIGHT };
+                                                        ui.painter().circle_filled(dot.center(), 3.1, dcol);
                                                     }
-                                                    let mut txt = RichText::new(&base).size(13.0);
-                                                    if selected {
-                                                        txt = txt.strong().color(ui.visuals().text_color());
-                                                    }
-                                                    let lab = ui.add(egui::Label::new(txt).sense(egui::Sense::click()));
+                                                    let txt = RichText::new(&base)
+                                                        .size(12.5)
+                                                        .font(FontId::new(
+                                                            12.5,
+                                                            if selected { egui::FontFamily::Name("InterSemiBold".into()) } else { egui::FontFamily::Proportional },
+                                                        ))
+                                                        .color(if selected { pal.ink } else { mix(pal.ink_muted, pal.ink, ht) });
+                                                    let lab = ui.add(egui::Label::new(txt).sense(egui::Sense::click()))
+                                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
                                                     let lab = match &full_name {
                                                         Some(f) => lab.on_hover_text(f),
                                                         None => lab,
@@ -1091,23 +1153,42 @@ impl App {
                                                         to_select = Some(i);
                                                     }
                                                     if !pinned {
-                                                        if ui
-                                                            .add(egui::Button::new(RichText::new("×").size(13.5)).frame(false).min_size(egui::vec2(18.0, 18.0)))
-                                                            .on_hover_text("Đóng tab (Ctrl+W)")
-                                                            .clicked()
-                                                        {
+                                                        let xr = ui
+                                                            .add(
+                                                                egui::Button::new(
+                                                                    RichText::new("×").size(13.0).color(if selected || ht > 0.2 { pal.ink_muted } else { pal.ink_subtle.gamma_multiply(0.55) }),
+                                                                )
+                                                                .frame(false)
+                                                                .min_size(egui::vec2(16.0, 16.0)),
+                                                            )
+                                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                            .on_hover_text("Đóng tab (Ctrl+W)");
+                                                        if xr.clicked() {
                                                             to_close = Some(i);
                                                         }
                                                     }
                                                 });
                                             });
                                             let tab_rect = tab_out.response.rect;
-                                            let x_pad = if pinned { 0.0 } else { 24.0 };
+                                            let is_hov_now = ui.rect_contains_pointer(tab_rect);
+                                            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(("tab-hov-flag", doc.id)), is_hov_now));
+                                            if selected {
+                                                active_tab_rect = Some(tab_rect);
+                                                let key = egui::Id::new("last-scrolled-tab");
+                                                let prev: Option<(u64, usize)> = ctx.data(|d| d.get_temp(key));
+                                                let cur = (doc.id, self.docs.len());
+                                                if prev != Some(cur) {
+                                                    tab_out.response.scroll_to_me(Some(egui::Align::Max));
+                                                    ctx.data_mut(|d| d.insert_temp(key, cur));
+                                                }
+                                            }
+                                            let x_pad = if pinned { 0.0 } else { 22.0 };
                                             let body_rect = egui::Rect::from_min_max(
                                                 tab_rect.min,
                                                 egui::pos2((tab_rect.max.x - x_pad).max(tab_rect.min.x + 12.0), tab_rect.max.y),
                                             );
-                                            let tab_sense = ui.interact(body_rect, ui.make_persistent_id(("tab-hit", i)), egui::Sense::click_and_drag());
+                                            let tab_sense = ui.interact(body_rect, ui.make_persistent_id(("tab-hit", i)), egui::Sense::click_and_drag())
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand);
                                             if tab_sense.drag_started() {
                                                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("tab-drag-src"), i));
                                                 drag_from = Some(i);
@@ -1117,7 +1198,7 @@ impl App {
                                                     swap_tabs = Some((src, i));
                                                 } else if src != i && ui.rect_contains_pointer(tab_rect) {
                                                     ui.painter().line_segment(
-                                                        [tab_rect.left_top(), tab_rect.left_bottom()],
+                                                        [tab_rect.left_top() + egui::vec2(-2.0, 2.0), tab_rect.left_bottom() + egui::vec2(-2.0, -2.0)],
                                                         egui::Stroke::new(2.5_f32, ac),
                                                     );
                                                 }
@@ -1211,12 +1292,16 @@ impl App {
                                                 self.persist_session();
                                                 break;
                                             }
-                                            if selected {
-                                                ui.painter().line_segment(
-                                                    [tab_rect.left_top() + egui::vec2(6.0, 1.0), tab_rect.right_top() + egui::vec2(-6.0, 1.0)],
-                                                    egui::Stroke::new(2.5_f32, ac),
-                                                );
-                                            }
+                                        }
+                                        // Thanh nhan truot muot tren vien duoi tab dang chon (ve tren cung nen tab)
+                                        if let Some(ar) = active_tab_rect {
+                                            let (sx, sw) = ui_tokens::smooth_slide(ctx, "active-tab-line", ar.left() + 8.0, (ar.width() - 16.0).max(16.0));
+                                            let y = ar.bottom() - 1.2;
+                                            ui.painter().rect_filled(
+                                                egui::Rect::from_min_size(egui::pos2(sx, y - 1.1), egui::vec2(sw, 2.2)),
+                                                1.1,
+                                                ac,
+                                            );
                                         }
                                         if let Some((a, b)) = swap_tabs {
                                             if a < self.docs.len() && b < self.docs.len() {
@@ -1229,9 +1314,6 @@ impl App {
                                             ui.ctx().data_mut(|d| d.remove::<usize>(egui::Id::new("tab-drag-src")));
                                         } else if !ui.input(|inp| inp.pointer.any_down()) {
                                             ui.ctx().data_mut(|d| d.remove::<usize>(egui::Id::new("tab-drag-src")));
-                                        }
-                                        if ibtn_w(ui, "plus", "Tab mới (Ctrl+N)", 0.0, true, false, 26.0).clicked() {
-                                            self.new_doc();
                                         }
                                         if let Some(i) = to_select {
                                             self.switch_to_tab(i);
@@ -1246,6 +1328,9 @@ impl App {
                                         }
                                     });
                                 });
+                            if ibtn_w(ui, "plus", "Tab mới (Ctrl+N)", 0.0, true, false, 26.0).clicked() {
+                                self.new_doc();
+                            }
                         },
                     );
 
@@ -1258,9 +1343,9 @@ impl App {
                             self.zen_mode = !self.zen_mode;
                         }
                         let (icon, tip) = match self.theme_mode {
-                            0 => ("sun", "Chuyển sang Giấy ấm (Sepia)"),
-                            1 => ("book", "Chuyển sang chế độ Tối"),
-                            _ => ("moon", "Chuyển sang chế độ Sáng"),
+                            0 => ("sun", "Giao diện: Sáng — bấm để chuyển Giấy ấm (Sepia)"),
+                            1 => ("book", "Giao diện: Giấy ấm — bấm để chuyển Tối (Obsidian)"),
+                            _ => ("moon", "Giao diện: Tối — bấm để chuyển Sáng"),
                         };
                         if ibtn(ui, icon, tip, 0.0, true, false).clicked() {
                             let next = (self.theme_mode + 1) % 3;
@@ -1271,38 +1356,60 @@ impl App {
                         let mut picked_font: Option<&'static str> = None;
                         let mut picked_width: Option<&'static str> = None;
                         icon_menu(ui, "palette", "Tùy biến hiển thị (Giao diện, Màu, Font đọc, Độ rộng)", 0.0, |ui| {
-                            ui.set_min_width(210.0);
-                            ui.label(RichText::new("Giao diện đọc").small().color(ui.visuals().weak_text_color()));
+                            ui.set_min_width(232.0);
+                            ui.label(RichText::new("GIAO DIỆN ĐỌC").size(10.5).strong().color(pal.ink_subtle));
+                            ui.add_space(2.0);
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
                                 if ui.selectable_label(self.theme_mode == 0, "Sáng").clicked() { picked_theme = Some(0); }
                                 if ui.selectable_label(self.theme_mode == 1, "Giấy ấm").clicked() { picked_theme = Some(1); }
                                 if ui.selectable_label(self.theme_mode == 2, "Tối").clicked() { picked_theme = Some(2); }
                             });
-                            ui.separator();
-                            ui.label(RichText::new("Màu chủ đạo").small().color(ui.visuals().weak_text_color()));
+                            ui_tokens::soft_rule(ui, pal.hairline, 5.0);
+                            ui.label(RichText::new("MÀU NHẤN").size(10.5).strong().color(pal.ink_subtle));
+                            ui.add_space(2.0);
                             for (i, (name, light_c, bright_c)) in ACCENTS.iter().enumerate() {
                                 let c = if dark { *bright_c } else { *light_c };
-                                let mark = if accent_index() == i { "✓ " } else { "   " };
-                                if ui.button(RichText::new(format!("{mark}{name}")).color(c)).clicked() {
+                                let sel = accent_index() == i;
+                                let (rr, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(180.0), 24.0), egui::Sense::click());
+                                if sel || resp.hovered() {
+                                    ui.painter().rect_filled(rr, 6.0, if sel { c.gamma_multiply(0.14) } else { pal.surface_muted });
+                                }
+                                let dot_c = egui::pos2(rr.left() + 12.0, rr.center().y);
+                                ui.painter().circle_filled(dot_c, 5.5, c);
+                                if sel {
+                                    ui.painter().circle_stroke(dot_c, 7.5, egui::Stroke::new(1.5_f32, c));
+                                }
+                                ui.painter().text(
+                                    egui::pos2(rr.left() + 26.0, rr.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    *name,
+                                    FontId::new(12.5, if sel { egui::FontFamily::Name("InterSemiBold".into()) } else { egui::FontFamily::Proportional }),
+                                    if sel { pal.ink } else { pal.ink_muted },
+                                );
+                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     picked_accent = Some(i);
                                 }
                             }
-                            ui.separator();
-                            ui.label(RichText::new("Font chữ đọc").small().color(ui.visuals().weak_text_color()));
+                            ui_tokens::soft_rule(ui, pal.hairline, 5.0);
+                            ui.label(RichText::new("FONT ĐỌC").size(10.5).strong().color(pal.ink_subtle));
+                            ui.add_space(2.0);
                             for (code, name) in [("sans", "Inter (Hiện đại)"), ("segoe", "Segoe UI (Chuẩn)"), ("serif", "Times New Roman")] {
                                 let sel = self.reading_font == code;
                                 if ui.selectable_label(sel, name).clicked() {
                                     picked_font = Some(code);
                                 }
                             }
-                            ui.separator();
-                            ui.label(RichText::new("Độ rộng trang Xem trước").small().color(ui.visuals().weak_text_color()));
+                            ui_tokens::soft_rule(ui, pal.hairline, 5.0);
+                            ui.label(RichText::new("ĐỘ RỘNG TRANG").size(10.5).strong().color(pal.ink_subtle));
+                            ui.add_space(2.0);
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
                                 if ui.selectable_label(self.page_width == "compact", "Gọn").clicked() { picked_width = Some("compact"); }
                                 if ui.selectable_label(self.page_width == "comfortable", "Vừa").clicked() { picked_width = Some("comfortable"); }
                                 if ui.selectable_label(self.page_width == "full", "Rộng").clicked() { picked_width = Some("full"); }
                             });
-                            ui.separator();
+                            ui_tokens::soft_rule(ui, pal.hairline, 5.0);
                             if ui.button(if self.smart_edit { "✓ Soạn thảo thông minh: BẬT" } else { "Soạn thảo thông minh: Tắt" }).clicked() {
                                 self.smart_edit = !self.smart_edit;
                                 self.persist_session();
@@ -1332,53 +1439,103 @@ impl App {
                             self.page_width = w.to_string();
                             self.persist_session();
                         }
-                        ui.add_space(4.0);
-                        // Segmented control: Soan thao | Xem truoc | Chia doi (luu rieng cho tung file)
+                        ui.add_space(3.0);
+                        // Fragma-UI Sliding Segmented Control: Soan thao | Xem truoc | Chia doi
                         let bg_idx = ui.painter().add(egui::Shape::Noop);
+                        let pill_idx = ui.painter().add(egui::Shape::Noop);
                         let mut union = egui::Rect::NOTHING;
+                        let mut active_seg: Option<egui::Rect> = None;
                         for (mode, icon, label, tip) in [
                             (ViewMode::Split, "columns", "Chia đôi", "Soạn thảo và xem trước cạnh nhau (Ctrl+3) — lưu riêng cho tệp này"),
                             (ViewMode::Preview, "eye", "Xem trước", "Chỉ xem trước (Ctrl+2) — lưu riêng cho tệp này"),
                             (ViewMode::Edit, "edit", "Soạn thảo", "Chỉ soạn thảo (Ctrl+1) — lưu riêng cho tệp này"),
                         ] {
-                            let (clicked, rect) = seg_btn(ui, icon, if compact { "" } else { label }, self.view == mode, tip);
+                            let is_sel = self.view == mode;
+                            let (clicked, rect) = seg_btn(ui, icon, if compact { "" } else { label }, is_sel, tip);
                             union = union.union(rect);
+                            if is_sel {
+                                active_seg = Some(rect);
+                            }
                             if clicked {
                                 self.set_view_mode(mode);
                             }
                         }
+                        let track_r = union.expand(3.0);
                         ui.painter().set(
                             bg_idx,
-                            egui::Shape::rect_filled(union.expand(2.5), egui::Rounding::same(9.0), chrome_fill(dark)),
+                            egui::Shape::rect_filled(track_r, egui::Rounding::same(9.5), pal.chrome),
                         );
+                        if let Some(sr) = active_seg {
+                            let (sx, sw) = ui_tokens::smooth_slide(ctx, "view-mode-pill", sr.left(), sr.width());
+                            let pr = egui::Rect::from_min_size(egui::pos2(sx, sr.top()), egui::vec2(sw, sr.height()));
+                            let pill_shape = egui::Shape::rect_filled(pr, egui::Rounding::same(7.0), pal.elevated);
+                            let sh = ui_tokens::pill_shadow(dark, sepia).as_shape(pr, egui::Rounding::same(7.0));
+                            ui.painter().set(
+                                pill_idx,
+                                egui::Shape::Vec(vec![
+                                    sh.into(),
+                                    pill_shape,
+                                    egui::Shape::rect_stroke(pr, egui::Rounding::same(7.0), egui::Stroke::new(1.0_f32, pal.hairline)),
+                                ]),
+                            );
+                        }
                         ui.add_space(4.0);
-                        if ibtn(ui, "search", "Bảng lệnh nhanh (Ctrl+Shift+P)", 0.0, true, self.cmd_open).clicked() {
+                        // Nut mo Bang lenh nhanh dang pill hien dai (co phim tat kbd cap khi du rong)
+                        let cmd_w = if compact { 32.0 } else { 150.0 };
+                        let (crect, cresp) = ui.allocate_exact_size(egui::vec2(cmd_w, 28.0), egui::Sense::click());
+                        let chov = ui_tokens::smooth_hover(ctx, egui::Id::new("cmd-pill-hov"), cresp.hovered() || self.cmd_open);
+                        let cbg = mix(pal.chrome, pal.elevated, chov * 0.8 + if self.cmd_open { 0.2 } else { 0.0 });
+                        let cbd = mix(pal.hairline, ac, if self.cmd_open { 0.7 } else { chov * 0.45 });
+                        ui.painter().rect_filled(crect, egui::Rounding::same(8.5), cbg);
+                        ui.painter().rect_stroke(crect, egui::Rounding::same(8.5), egui::Stroke::new(1.0_f32, cbd));
+                        let ic_col = mix(pal.ink_subtle, ac, chov);
+                        if compact {
+                            icons::paint(ui.painter(), egui::Rect::from_center_size(crect.center(), egui::vec2(14.5, 14.5)), "search", ic_col);
+                        } else {
+                            icons::paint(ui.painter(), egui::Rect::from_center_size(egui::pos2(crect.left() + 14.0, crect.center().y), egui::vec2(13.5, 13.5)), "search", ic_col);
+                            ui.painter().text(
+                                egui::pos2(crect.left() + 26.0, crect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                "Lệnh…",
+                                FontId::new(12.0, egui::FontFamily::Proportional),
+                                pal.ink_subtle,
+                            );
+                            let cap_r = egui::Rect::from_min_size(egui::pos2(crect.right() - 62.0, crect.center().y - 8.5), egui::vec2(56.0, 17.0));
+                            ui.painter().rect_filled(cap_r, egui::Rounding::same(4.5), pal.surface_muted);
+                            ui.painter().rect_stroke(cap_r, egui::Rounding::same(4.5), egui::Stroke::new(1.0_f32, pal.hairline));
+                            ui.painter().text(cap_r.center(), egui::Align2::CENTER_CENTER, "Ctrl⇧P", FontId::monospace(10.0), pal.ink_subtle);
+                        }
+                        if cresp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Bảng lệnh nhanh (Ctrl+Shift+P)")
+                            .clicked()
+                        {
                             self.cmd_open = !self.cmd_open;
                             self.cmd_query.clear();
                             self.cmd_idx = 0;
                             self.cmd_just_opened = self.cmd_open;
                         }
                         let end_x = ui.cursor().max.x;
-                        right_used_w = (start_x - end_x).abs().max(240.0);
+                        right_used_w = (start_x - end_x).abs().max(260.0);
                     });
                     ctx.data_mut(|d| d.insert_temp(egui::Id::new("header-right-w"), right_used_w));
                 });
             });
 
-        // ---- HANG 2 (THANH CONG CU HOP NHAT): Tep + Xuat (Word/PDF/MD/HTML/In) + Dinh dang + Chen + Cong cu ----
+        // ---- HANG 2 (THANH CONG CU HOP NHAT): Tep + Xuat (Word/PDF/MD/HTML/In/Lo) + Dinh dang + Chen + Cong cu ----
         if !self.ribbon_open || self.zen_mode {
             return;
         }
         egui::TopBottomPanel::top("unified-toolbar")
             .frame(
                 egui::Frame::default()
-                    .fill(chrome_fill(dark))
-                    .stroke(egui::Stroke::new(1.0_f32, border_color(dark)))
-                    .inner_margin(egui::Margin::symmetric(10.0, 3.0)),
+                    .fill(pal.chrome)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                    .inner_margin(egui::Margin::symmetric(10.0, 5.0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
+                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 3.0);
 
                     // Nhom 1: Tep (Menu tep + Luu + Gan day)
                     let mut file_act: u8 = 0;
@@ -1532,6 +1689,7 @@ impl App {
                         .rounding(egui::Rounding::same(7.0))
                         .inner_margin(egui::Margin::symmetric(4.0, 1.0))
                         .show(ui, |ui| {
+                            ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             icon_menu(ui, "table", "Chèn / Chỉnh sửa bảng", 0.0, |ui| {
                                 ui.set_min_width(195.0);
@@ -1606,6 +1764,7 @@ impl App {
                             ) {
                                 toggle_math = true;
                             }
+                            });
                         });
                     if let Some(op) = tbl_op {
                         self.ensure_editable();
@@ -1683,14 +1842,19 @@ impl App {
     }
 
     // ---------------------------------------------------------------- trang bat dau
+    // ---------------------------------------------------------------- trang bat dau (v1.1.0 hien dai kieu Fragma-UI)
     pub fn ui_start_page(&mut self, ui: &mut egui::Ui, nav: Option<crate::NavAction>) {
+        let dark = self.dark;
+        let sepia = is_sepia();
+        let pal = ui_tokens::palette(dark, sepia);
+        let ac = accent(dark);
         let recent = self.recent.clone();
         let mut open: Option<String> = None;
         let mut act: u8 = 0;
         let sp_view_w = (ui.available_width() - 16.0).max(240.0);
-        let card_w = (sp_view_w - 32.0).clamp(240.0, 620.0).min(sp_view_w);
+        let card_w = (sp_view_w - 32.0).clamp(260.0, 680.0).min(sp_view_w);
         let pad_x = ((sp_view_w - card_w) / 2.0).max(6.0);
-        let card_inner = (card_w - 56.0).max(180.0);
+        let card_inner = (card_w - 64.0).max(200.0);
         let sp_scroll_id = ui.make_persistent_id("start-page-scroll");
         let mut sp_scroll = egui::ScrollArea::vertical()
             .id_salt("start-page-scroll")
@@ -1707,50 +1871,179 @@ impl App {
             ui.set_width(sp_view_w);
             ui.set_max_width(sp_view_w);
             egui::Frame::default()
-                .fill(content_fill(self.dark))
-                .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
-                .rounding(egui::Rounding::same(12.0))
-                .outer_margin(egui::Margin { left: pad_x, right: pad_x, top: 28.0, bottom: 28.0 })
-                .inner_margin(egui::Margin::symmetric(28.0, 28.0))
+                .fill(pal.paper)
+                .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                .shadow(ui_tokens::paper_shadow(dark, sepia))
+                .rounding(egui::Rounding::same(16.0))
+                .outer_margin(egui::Margin { left: pad_x, right: pad_x, top: 18.0, bottom: 24.0 })
+                .inner_margin(egui::Margin::symmetric(28.0, 22.0))
                 .show(ui, |ui| {
                     ui.set_width(card_inner);
                     ui.set_max_width(card_inner);
                     ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Markdown Tabs").size(30.0).strong().color(ui.visuals().text_color()));
-                ui.label(RichText::new("Xem, soạn thảo và xuất Markdown — có công thức toán, xuất Word chuẩn.").color(ui.visuals().weak_text_color()));
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().button_padding = egui::vec2(14.0, 8.0);
-                    let w = 3.0 * 120.0 + 16.0;
-                    ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
-                    if ui.button("Mở file…").clicked() {
-                        act = 1;
-                    }
-                    if ui.button("Mở thư mục…").clicked() {
-                        act = 2;
-                    }
-                    if ui.button("Viết tài liệu mới").clicked() {
-                        act = 3;
-                    }
-                });
-                ui.add_space(22.0);
-                ui.label(RichText::new("TỆP GẦN ĐÂY").size(11.0).color(ui.visuals().weak_text_color()));
-                ui.add_space(4.0);
-                if recent.is_empty() {
-                    ui.label(RichText::new("Chưa có tệp nào. Kéo thả file .md vào cửa sổ để mở.").color(ui.visuals().weak_text_color()));
-                }
-                for p in recent.iter().take(10) {
-                    let exists = Path::new(p).exists();
-                    let dir = Path::new(p).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-                    ui.horizontal(|ui| {
-                        ui.add_space(((ui.available_width() - 460.0) / 2.0).max(0.0));
-                        let r = ui.add(egui::Button::new(RichText::new(short_name(p, 34)).size(14.5).color(if exists { link_color(ui) } else { ui.visuals().weak_text_color() })).frame(false));
-                        if r.on_hover_text(p).clicked() {
-                            open = Some(p.clone());
-                        }
-                        ui.add(egui::Label::new(RichText::new(dir).small().color(ui.visuals().weak_text_color())).truncate());
+                        // Hero badge logo
+                        let (logo_r, _) = ui.allocate_exact_size(egui::vec2(46.0, 46.0), egui::Sense::hover());
+                        ui.painter().rect_filled(logo_r, egui::Rounding::same(13.0), ac);
+                        ui.painter().text(
+                            logo_r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "M",
+                            FontId::new(24.0, egui::FontFamily::Name("InterSemiBold".into())),
+                            ui_tokens::on_accent(dark),
+                        );
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Markdown Tabs")
+                                .font(FontId::new(24.0, egui::FontFamily::Name("InterSemiBold".into())))
+                                .color(pal.ink),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new("Xem, soạn thảo và xuất tài liệu kỹ thuật — hỗ trợ công thức OMML & Word chuẩn.")
+                                .size(13.0)
+                                .color(pal.ink_muted),
+                        );
+                        ui.add_space(5.0);
+                        ui_tokens::badge_pill(
+                            ui,
+                            &format!("v{VERSION}"),
+                            ac,
+                            ac.gamma_multiply(if dark { 0.18 } else { 0.10 }),
+                            Some(ac.gamma_multiply(0.32)),
+                        );
+                        ui.add_space(16.0);
                     });
-                }
+
+                    // 3 the thao tac nhanh (Quick-Action Cards)
+                    let cols = if card_inner >= 480.0 { 3 } else { 1 };
+                    let gap = 10.0;
+                    let cw = ((card_inner - gap * (cols as f32 - 1.0)) / cols as f32).max(130.0);
+                    let actions: &[(u8, &str, &str, &str, &str)] = &[
+                        (1, "folder-open", "Mở tệp .md", "Chọn một hoặc nhiều tài liệu", "Ctrl+O"),
+                        (2, "folder-open", "Mở thư mục", "Duyệt cây dự án & tìm xuyên tệp", "Sidebar"),
+                        (3, "edit", "Viết tài liệu mới", "Mở khung Chia đôi soạn trực tiếp", "Ctrl+N"),
+                    ];
+                    let draw_action = |ui: &mut egui::Ui, id: u8, ic: &str, title: &str, sub: &str, kbd: &str, w: f32| -> bool {
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 92.0), egui::Sense::click());
+                        let ht = ui_tokens::smooth_hover(ui.ctx(), egui::Id::new(("welcome-card", id)), resp.hovered());
+                        let bg = mix(pal.surface_muted, pal.elevated, ht);
+                        let bd = mix(pal.hairline, ac, ht * 0.72);
+                        let p = ui.painter();
+                        p.rect_filled(rect, egui::Rounding::same(11.0), bg);
+                        p.rect_stroke(rect, egui::Rounding::same(11.0), egui::Stroke::new(1.0_f32, bd));
+                        let ic_bg = egui::Rect::from_min_size(rect.left_top() + egui::vec2(12.0, 12.0), egui::vec2(28.0, 28.0));
+                        p.rect_filled(ic_bg, egui::Rounding::same(7.5), ac.gamma_multiply(if dark { 0.20 } else { 0.11 }));
+                        icons::paint(p, egui::Rect::from_center_size(ic_bg.center(), egui::vec2(15.0, 15.0)), ic, ac);
+                        p.text(
+                            egui::pos2(rect.right() - 12.0, ic_bg.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            kbd,
+                            FontId::monospace(10.0),
+                            pal.ink_subtle,
+                        );
+                        p.text(
+                            rect.left_top() + egui::vec2(12.0, 50.0),
+                            egui::Align2::LEFT_TOP,
+                            title,
+                            FontId::new(13.2, egui::FontFamily::Name("InterSemiBold".into())),
+                            pal.ink,
+                        );
+                        p.text(
+                            rect.left_top() + egui::vec2(12.0, 70.0),
+                            egui::Align2::LEFT_TOP,
+                            sub,
+                            FontId::new(11.3, egui::FontFamily::Proportional),
+                            pal.ink_muted,
+                        );
+                        resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                    };
+                    if cols == 3 {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for (id, ic, t, s, k) in actions {
+                                if draw_action(ui, *id, ic, t, s, k, cw) {
+                                    act = *id;
+                                }
+                            }
+                        });
+                    } else {
+                        for (id, ic, t, s, k) in actions {
+                            if draw_action(ui, *id, ic, t, s, k, card_inner) {
+                                act = *id;
+                            }
+                            ui.add_space(6.0);
+                        }
+                    }
+
+                    ui.add_space(24.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("TỆP MỞ GẦN ĐÂY").size(10.8).strong().color(pal.ink_subtle));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(format!("{} tệp", recent.len())).font(FontId::monospace(10.5)).color(pal.ink_subtle));
+                        });
+                    });
+                    ui.add_space(6.0);
+                    egui::Frame::default()
+                        .fill(pal.surface_muted)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                        .rounding(egui::Rounding::same(11.0))
+                        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.set_min_width((card_inner - 18.0).max(160.0));
+                            if recent.is_empty() {
+                                ui.add_space(10.0);
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        RichText::new("Chưa có tệp nào. Kéo thả file .md vào cửa sổ để mở nhanh.")
+                                            .size(12.5)
+                                            .color(pal.ink_muted),
+                                    );
+                                });
+                                ui.add_space(10.0);
+                            } else {
+                                for (ri, p) in recent.iter().take(8).enumerate() {
+                                    let exists = Path::new(p).exists();
+                                    let dir = Path::new(p).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+                                    let (rr, rresp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(120.0), 34.0), egui::Sense::click());
+                                    let ht = ui_tokens::smooth_hover(ui.ctx(), egui::Id::new(("rec-row", ri)), rresp.hovered() && exists);
+                                    if ht > 0.01 {
+                                        ui.painter().rect_filled(rr, 7.0, mix(Color32::TRANSPARENT, pal.elevated, ht));
+                                    }
+                                    let ic_r = egui::Rect::from_center_size(egui::pos2(rr.left() + 16.0, rr.center().y), egui::vec2(14.0, 14.0));
+                                    icons::paint(ui.painter(), ic_r, "file", if exists { mix(pal.ink_subtle, ac, ht) } else { pal.ink_subtle.gamma_multiply(0.5) });
+                                    ui.painter().text(
+                                        egui::pos2(rr.left() + 30.0, rr.center().y - 5.5),
+                                        egui::Align2::LEFT_CENTER,
+                                        short_name(p, 42),
+                                        FontId::new(12.8, egui::FontFamily::Name("InterSemiBold".into())),
+                                        if exists { mix(pal.ink, ac, ht * 0.45) } else { pal.ink_subtle },
+                                    );
+                                    let sub_txt = if exists { dir } else { format!("(Không còn trên đĩa) {dir}") };
+                                    ui.painter().text(
+                                        egui::pos2(rr.left() + 30.0, rr.center().y + 8.0),
+                                        egui::Align2::LEFT_CENTER,
+                                        short_name(&sub_txt, 68),
+                                        FontId::monospace(10.3),
+                                        pal.ink_subtle,
+                                    );
+                                    if rresp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(p).clicked() {
+                                        open = Some(p.clone());
+                                    }
+                                }
+                            }
+                        });
+
+                    ui.add_space(18.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+                        ui_tokens::kbd_cap(ui, "Ctrl+Shift+P", dark, sepia);
+                        ui.label(RichText::new("Bảng lệnh").size(11.5).color(pal.ink_subtle));
+                        ui.add_space(6.0);
+                        ui_tokens::kbd_cap(ui, "Alt+M", dark, sepia);
+                        ui.label(RichText::new("MathType / LaTeX").size(11.5).color(pal.ink_subtle));
+                        ui.add_space(6.0);
+                        ui_tokens::kbd_cap(ui, "F1", dark, sepia);
+                        ui.label(RichText::new("Phím tắt").size(11.5).color(pal.ink_subtle));
                     });
                 });
         });
@@ -2141,63 +2434,150 @@ impl App {
             self.cmd_idx = (self.cmd_idx + entries.len() - 1) % entries.len();
         }
 
+        let dark = self.dark;
+        let sepia = is_sepia();
+        let pal = ui_tokens::palette(dark, sepia);
+        let ac = accent(dark);
+        let screen = ctx.screen_rect();
+        // Lop nen mo phia sau Bang lenh nhanh (kieu Fragma-UI dialog backdrop)
+        egui::Area::new(egui::Id::new("cmd-palette-backdrop"))
+            .fixed_pos(screen.min)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                let (br, bresp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                ui.painter().rect_filled(br, 0.0, egui::Color32::from_rgba_unmultiplied(8, 11, 18, if dark { 145 } else { 78 }));
+                if bresp.clicked() {
+                    open = false;
+                }
+            });
+
         let just_opened = self.cmd_just_opened;
         self.cmd_just_opened = false;
         let sel_idx = self.cmd_idx;
-        egui::Window::new("Bảng lệnh nhanh (Ctrl+Shift+P)")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(480.0)
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 68.0])
+        let mut picked_i: Option<usize> = None;
+        let pal_w = 540.0_f32.min((screen.width() - 32.0).max(280.0));
+        egui::Area::new(egui::Id::new("cmd-palette-card"))
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 72.0])
+            .order(egui::Order::Tooltip)
             .show(ctx, |ui| {
-                let te = ui.add(
-                    egui::TextEdit::singleline(&mut self.cmd_query)
-                        .id(egui::Id::new("cmd-palette-input"))
-                        .hint_text("Gõ lệnh không dấu · @ tiêu đề · : số dòng · tên tệp…")
-                        .desired_width(f32::INFINITY),
-                );
-                if just_opened {
-                    te.request_focus();
-                }
-                if te.changed() {
-                    self.cmd_idx = 0;
-                }
-                ui.add_space(6.0);
-                let mut picked_i: Option<usize> = None;
-                egui::ScrollArea::vertical().max_height(290.0).show(ui, |ui| {
-                    if entries.is_empty() {
-                        ui.label(RichText::new("Không tìm thấy lệnh phù hợp.").color(ui.visuals().weak_text_color()));
-                    }
-                    for (i, (label, kbd, _)) in entries.iter().enumerate() {
-                        let is_sel = i == sel_idx;
-                        let resp = ui.horizontal(|ui| {
-                            let r = ui.selectable_label(is_sel, label);
-                            if is_sel {
-                                r.scroll_to_me(None);
-                            }
-                            if !kbd.is_empty() {
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    ui.label(RichText::new(*kbd).font(FontId::monospace(11.0)).color(ui.visuals().weak_text_color()));
+                ui.set_max_width(pal_w);
+                ui_tokens::card_frame(dark, sepia, 14.0, egui::Margin::same(0.0))
+                    .shadow(ui_tokens::popover_shadow(dark, sepia))
+                    .show(ui, |ui| {
+                        ui.set_width(pal_w);
+                        ui.set_max_width(pal_w);
+                        egui::Frame::default()
+                            .inner_margin(egui::Margin::symmetric(14.0, 12.0))
+                            .show(ui, |ui| {
+                                let inner_w = (pal_w - 28.0).max(200.0);
+                                ui.set_width(inner_w);
+                                ui.horizontal(|ui| {
+                                    let (ir, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                                    icons::paint(ui.painter(), ir, "search", ac);
+                                    let te = ui.add(
+                                        egui::TextEdit::singleline(&mut self.cmd_query)
+                                            .id(egui::Id::new("cmd-palette-input"))
+                                            .frame(false)
+                                            .font(FontId::new(14.0, egui::FontFamily::Proportional))
+                                            .hint_text("Gõ lệnh không dấu · @ tiêu đề · : số dòng · tên tệp…")
+                                            .desired_width((inner_w - 72.0).max(120.0)),
+                                    );
+                                    if just_opened {
+                                        te.request_focus();
+                                    }
+                                    if te.changed() {
+                                        self.cmd_idx = 0;
+                                    }
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui_tokens::kbd_cap(ui, "Esc", dark, sepia);
+                                    });
                                 });
-                            }
-                            r
-                        });
-                        if resp.inner.clicked() {
-                            picked_i = Some(i);
-                        }
-                    }
-                });
-                if let Some(i) = picked_i {
-                    if let Some((_, _, act)) = entries.into_iter().nth(i) {
-                        chosen = Some(act);
-                    }
-                } else if k_enter && !entries.is_empty() {
-                    if let Some((_, _, act)) = entries.into_iter().nth(self.cmd_idx) {
-                        chosen = Some(act);
-                    }
-                }
+                            });
+                        let r = ui.available_rect_before_wrap();
+                        ui.painter().line_segment([egui::pos2(r.left(), r.top()), egui::pos2(r.left() + pal_w, r.top())], egui::Stroke::new(1.0_f32, pal.hairline));
+                        egui::Frame::default()
+                            .inner_margin(egui::Margin::symmetric(8.0, 8.0))
+                            .show(ui, |ui| {
+                                let list_w = (pal_w - 16.0).max(200.0);
+                                ui.set_width(list_w);
+                                egui::ScrollArea::vertical().max_height(310.0).show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    if entries.is_empty() {
+                                        ui.add_space(12.0);
+                                        ui.vertical_centered(|ui| {
+                                            ui.label(RichText::new("Không tìm thấy lệnh phù hợp.").size(13.0).color(pal.ink_muted));
+                                        });
+                                        ui.add_space(12.0);
+                                    }
+                                    for (i, (label, kbd, _)) in entries.iter().enumerate() {
+                                        let is_sel = i == sel_idx;
+                                        let (row_r, resp) = ui.allocate_exact_size(egui::vec2((list_w - 14.0).max(180.0), 30.0), egui::Sense::click());
+                                        let ht = ui_tokens::smooth_hover(ctx, egui::Id::new(("cmd-row-hov", i)), resp.hovered() && !is_sel);
+                                        if is_sel {
+                                            ui.painter().rect_filled(row_r, 8.0, ac.gamma_multiply(if dark { 0.22 } else { 0.11 }));
+                                            ui.painter().rect_filled(
+                                                egui::Rect::from_min_size(row_r.left_top() + egui::vec2(0.0, 5.0), egui::vec2(3.0, row_r.height() - 10.0)),
+                                                1.5,
+                                                ac,
+                                            );
+                                            resp.scroll_to_me(None);
+                                        } else if ht > 0.01 {
+                                            ui.painter().rect_filled(row_r, 8.0, pal.surface_muted.gamma_multiply(ht));
+                                        }
+                                        ui.painter().text(
+                                            egui::pos2(row_r.left() + 12.0, row_r.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            label,
+                                            FontId::new(13.0, if is_sel { egui::FontFamily::Name("InterSemiBold".into()) } else { egui::FontFamily::Proportional }),
+                                            if is_sel { pal.ink } else { pal.ink_muted },
+                                        );
+                                        if !kbd.is_empty() {
+                                            let kfont = FontId::monospace(10.2);
+                                            let kg = ui.painter().layout_no_wrap((*kbd).to_string(), kfont, pal.ink_subtle);
+                                            let kr = egui::Rect::from_min_size(
+                                                egui::pos2(row_r.right() - kg.size().x - 16.0, row_r.center().y - 9.0),
+                                                egui::vec2(kg.size().x + 10.0, 18.0),
+                                            );
+                                            ui.painter().rect_filled(kr, 5.0, pal.surface_muted);
+                                            ui.painter().rect_stroke(kr, 5.0, egui::Stroke::new(1.0_f32, pal.hairline));
+                                            ui.painter().galley(egui::pos2(kr.center().x - kg.size().x / 2.0, kr.center().y - kg.size().y / 2.0), kg, pal.ink_subtle);
+                                        }
+                                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                            picked_i = Some(i);
+                                        }
+                                    }
+                                });
+                            });
+                        let r2 = ui.available_rect_before_wrap();
+                        ui.painter().line_segment([egui::pos2(r2.left(), r2.top()), egui::pos2(r2.left() + pal_w, r2.top())], egui::Stroke::new(1.0_f32, pal.hairline));
+                        egui::Frame::default()
+                            .fill(pal.chrome)
+                            .rounding(egui::Rounding { nw: 0.0, ne: 0.0, sw: 14.0, se: 14.0 })
+                            .inner_margin(egui::Margin::symmetric(12.0, 7.0))
+                            .show(ui, |ui| {
+                                ui.set_width((pal_w - 24.0).max(200.0));
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui_tokens::kbd_cap(ui, "↑↓", dark, sepia);
+                                    ui.label(RichText::new("Di chuyển").size(11.0).color(pal.ink_subtle));
+                                    ui.add_space(4.0);
+                                    ui_tokens::kbd_cap(ui, "Enter", dark, sepia);
+                                    ui.label(RichText::new("Chạy").size(11.0).color(pal.ink_subtle));
+                                    ui.add_space(4.0);
+                                    ui.label(RichText::new("@ tiêu đề · : dòng").size(11.0).color(pal.ink_subtle));
+                                });
+                            });
+                    });
             });
+        if let Some(i) = picked_i {
+            if let Some((_, _, act)) = entries.into_iter().nth(i) {
+                chosen = Some(act);
+            }
+        } else if k_enter && !entries.is_empty() {
+            if let Some((_, _, act)) = entries.into_iter().nth(self.cmd_idx) {
+                chosen = Some(act);
+            }
+        }
         self.cmd_open = open;
         if let Some(act) = chosen {
             self.cmd_open = false;
@@ -2271,90 +2651,105 @@ impl App {
             let mut open = self.docx_dlg_open;
             let mut do_export = false;
             let mut cancel = false;
+            let dark = self.dark;
+            let sepia = is_sepia();
+            let pal = ui_tokens::palette(dark, sepia);
+            let ac = accent(dark);
             egui::Window::new("Tùy chọn xuất Word (.docx)")
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
-                .default_width(500.0)
+                .default_width(530.0)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
+                    ui.label(RichText::new("MẪU NHANH").size(10.5).strong().color(pal.ink_subtle));
+                    ui.add_space(3.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Mẫu nhanh:").strong());
-                        if ui.button("Báo cáo kỹ thuật VN").clicked() {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if ui_tokens::ghost_pill_btn(ui, "Báo cáo kỹ thuật VN", "Khổ A4, lề đóng quyển, Times New Roman, có TOC & đánh số", false, ac, dark, sepia).clicked() {
                             let h = self.docx_opts.header_text.clone();
                             let f = self.docx_opts.footer_text.clone();
                             self.docx_opts = docx::DocxOpts::report_vn();
                             self.docx_opts.header_text = h;
                             self.docx_opts.footer_text = f;
                         }
-                        if ui.button("Bản gọn đọc nhanh").clicked() {
+                        if ui_tokens::ghost_pill_btn(ui, "Bản gọn đọc nhanh", "Lề chuẩn, giãn dòng thoáng, không TOC", false, ac, dark, sepia).clicked() {
                             self.docx_opts = docx::DocxOpts::compact_preset();
                         }
                     });
-                    ui.separator();
-                    egui::Grid::new("docx-opts-grid").num_columns(2).spacing([18.0, 8.0]).show(ui, |ui| {
-                        ui.label("Khổ giấy:");
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut self.docx_opts.paper, "A4".into(), "A4");
-                            ui.selectable_value(&mut self.docx_opts.paper, "Letter".into(), "Letter");
-                            ui.separator();
-                            ui.selectable_value(&mut self.docx_opts.landscape, false, "Dọc");
-                            ui.selectable_value(&mut self.docx_opts.landscape, true, "Ngang");
+                    ui.add_space(10.0);
+                    egui::Frame::default()
+                        .fill(pal.surface_muted)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                        .rounding(egui::Rounding::same(10.0))
+                        .inner_margin(egui::Margin::same(12.0))
+                        .show(ui, |ui| {
+                            egui::Grid::new("docx-opts-grid").num_columns(2).spacing([18.0, 9.0]).show(ui, |ui| {
+                                ui.label(RichText::new("Khổ giấy").color(pal.ink_muted));
+                                ui.horizontal(|ui| {
+                                    ui.selectable_value(&mut self.docx_opts.paper, "A4".into(), "A4");
+                                    ui.selectable_value(&mut self.docx_opts.paper, "Letter".into(), "Letter");
+                                    ui.separator();
+                                    ui.selectable_value(&mut self.docx_opts.landscape, false, "Dọc");
+                                    ui.selectable_value(&mut self.docx_opts.landscape, true, "Ngang");
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("Font chính").color(pal.ink_muted));
+                                ui.horizontal(|ui| {
+                                    for f in ["Times New Roman", "Arial", "Segoe UI", "Calibri"] {
+                                        ui.selectable_value(&mut self.docx_opts.font, f.into(), f);
+                                    }
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("Cỡ chữ thân").color(pal.ink_muted));
+                                ui.horizontal(|ui| {
+                                    for sz in [10u16, 11, 12, 13] {
+                                        ui.selectable_value(&mut self.docx_opts.font_pt, sz, format!("{sz} pt"));
+                                    }
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("Giãn dòng").color(pal.ink_muted));
+                                ui.horizontal(|ui| {
+                                    for (m, lbl) in [(100u16, "1.0"), (115, "1.15"), (130, "1.3"), (150, "1.5")] {
+                                        ui.selectable_value(&mut self.docx_opts.line_mult, m, lbl);
+                                    }
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("Lề trang").color(pal.ink_muted));
+                                ui.horizontal(|ui| {
+                                    ui.selectable_value(&mut self.docx_opts.margin, "binding".into(), "Đóng quyển (T 3·P 2 cm)");
+                                    ui.selectable_value(&mut self.docx_opts.margin, "standard".into(), "Chuẩn (2 cm)");
+                                    ui.selectable_value(&mut self.docx_opts.margin, "narrow".into(), "Hẹp (1.27 cm)");
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("Đầu trang").color(pal.ink_muted));
+                                ui.add(egui::TextEdit::singleline(&mut self.docx_opts.header_text).hint_text("(Để trống nếu không dùng)").desired_width(300.0));
+                                ui.end_row();
+
+                                ui.label(RichText::new("Chân trang").color(pal.ink_muted));
+                                ui.add(egui::TextEdit::singleline(&mut self.docx_opts.footer_text).hint_text("Vd: Tài liệu nội bộ").desired_width(300.0));
+                                ui.end_row();
+                            });
                         });
-                        ui.end_row();
-
-                        ui.label("Font chữ chính:");
-                        ui.horizontal(|ui| {
-                            for f in ["Times New Roman", "Arial", "Segoe UI", "Calibri"] {
-                                ui.selectable_value(&mut self.docx_opts.font, f.into(), f);
-                            }
-                        });
-                        ui.end_row();
-
-                        ui.label("Cỡ chữ thân (pt):");
-                        ui.horizontal(|ui| {
-                            for sz in [10u16, 11, 12, 13] {
-                                ui.selectable_value(&mut self.docx_opts.font_pt, sz, format!("{sz} pt"));
-                            }
-                        });
-                        ui.end_row();
-
-                        ui.label("Giãn dòng:");
-                        ui.horizontal(|ui| {
-                            for (m, lbl) in [(100u16, "1.0"), (115, "1.15"), (130, "1.3"), (150, "1.5")] {
-                                ui.selectable_value(&mut self.docx_opts.line_mult, m, lbl);
-                            }
-                        });
-                        ui.end_row();
-
-                        ui.label("Lề trang:");
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut self.docx_opts.margin, "binding".into(), "Đóng quyển (T 3·P 2 cm)");
-                            ui.selectable_value(&mut self.docx_opts.margin, "standard".into(), "Chuẩn (2 cm)");
-                            ui.selectable_value(&mut self.docx_opts.margin, "narrow".into(), "Hẹp (1.27 cm)");
-                        });
-                        ui.end_row();
-
-                        ui.label("Tiêu đề đầu trang:");
-                        ui.add(egui::TextEdit::singleline(&mut self.docx_opts.header_text).hint_text("(Để trống nếu không dùng)").desired_width(290.0));
-                        ui.end_row();
-
-                        ui.label("Chữ chân trang:");
-                        ui.add(egui::TextEdit::singleline(&mut self.docx_opts.footer_text).hint_text("Vd: Tài liệu nội bộ").desired_width(290.0));
-                        ui.end_row();
-                    });
-                    ui.add_space(6.0);
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("CẤU TRÚC TÀI LIỆU").size(10.5).strong().color(pal.ink_subtle));
+                    ui.add_space(4.0);
                     ui.checkbox(&mut self.docx_opts.auto_number, "Tự động đánh số đề mục (1., 1.1., 1.1.1.)");
                     ui.checkbox(&mut self.docx_opts.insert_toc, "Chèn Mục lục tự động (cập nhật được trong Word bằng Update Field)");
                     ui.checkbox(&mut self.docx_opts.page_numbers, "Đánh số trang ở chân trang (Trang X / Y)");
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Ghi chú: Công thức luôn xuất dạng OMML Equation (sửa được trực tiếp trong Word); Callout giữ khung màu.").small().color(ui.visuals().weak_text_color()));
-                    ui.separator();
+                    ui.label(RichText::new("Công thức xuất dạng OMML Equation (chỉnh sửa được trong Word); Callout giữ nguyên khung màu.").size(11.5).color(pal.ink_subtle));
+                    ui_tokens::soft_rule(ui, pal.hairline, 8.0);
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(RichText::new("Xuất file .docx…").strong().color(Color32::WHITE)).fill(accent(self.dark))).clicked() {
+                        if ui_tokens::primary_btn(ui, "Xuất file .docx…", ac, dark).clicked() {
                             do_export = true;
                         }
-                        if ui.button("Hủy").clicked() {
+                        if ui.button("Hủy").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             cancel = true;
                         }
                     });
@@ -2375,50 +2770,71 @@ impl App {
             let mut pick_out = false;
             let mut open_out = false;
             let mut close_btn = false;
+            let dark = self.dark;
+            let sepia = is_sepia();
+            let pal = ui_tokens::palette(dark, sepia);
+            let ac = accent(dark);
             egui::Window::new("Xuất hàng loạt nhiều tệp")
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(true)
-                .default_width(500.0)
+                .default_width(520.0)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Nguồn:");
-                        ui.selectable_value(&mut self.batch_cfg.from_folder, false, format!("Các tab đang mở ({})", self.docs.len()));
-                        ui.selectable_value(&mut self.batch_cfg.from_folder, true, "Cả thư mục của tệp hiện tại");
-                    });
-                    if self.batch_cfg.from_folder {
-                        ui.checkbox(&mut self.batch_cfg.include_subfolders, "Bao gồm thư mục con");
-                    }
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Định dạng:");
-                        ui.checkbox(&mut self.batch_cfg.out_docx, "Word (.docx)");
-                        ui.checkbox(&mut self.batch_cfg.out_html, "HTML (.html)");
-                        ui.checkbox(&mut self.batch_cfg.out_pdf, "PDF sạch (.pdf)");
-                    });
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Thư mục lưu:");
-                        ui.add(egui::Label::new(RichText::new(self.batch_cfg.out_dir.display().to_string()).font(FontId::monospace(11.5))).truncate());
-                        if ui.button("Chọn…").clicked() { pick_out = true; }
-                    });
-                    if !self.batch_report.is_empty() {
-                        ui.separator();
-                        egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-                            for line in &self.batch_report {
-                                ui.label(RichText::new(line).small());
+                    egui::Frame::default()
+                        .fill(pal.surface_muted)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                        .rounding(egui::Rounding::same(10.0))
+                        .inner_margin(egui::Margin::same(12.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Nguồn:").color(pal.ink_muted));
+                                ui.selectable_value(&mut self.batch_cfg.from_folder, false, format!("Các tab đang mở ({})", self.docs.len()));
+                                ui.selectable_value(&mut self.batch_cfg.from_folder, true, "Cả thư mục hiện tại");
+                            });
+                            if self.batch_cfg.from_folder {
+                                ui.add_space(4.0);
+                                ui.checkbox(&mut self.batch_cfg.include_subfolders, "Bao gồm thư mục con");
                             }
+                            ui_tokens::soft_rule(ui, pal.hairline, 6.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Định dạng:").color(pal.ink_muted));
+                                ui.checkbox(&mut self.batch_cfg.out_docx, "Word (.docx)");
+                                ui.checkbox(&mut self.batch_cfg.out_html, "HTML (.html)");
+                                ui.checkbox(&mut self.batch_cfg.out_pdf, "PDF sạch (.pdf)");
+                            });
+                            ui_tokens::soft_rule(ui, pal.hairline, 6.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Thư mục lưu:").color(pal.ink_muted));
+                                ui.add(egui::Label::new(RichText::new(self.batch_cfg.out_dir.display().to_string()).font(FontId::monospace(11.2)).color(pal.ink)).truncate());
+                                if ui.button("Chọn…").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { pick_out = true; }
+                            });
                         });
+                    if !self.batch_report.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("KẾT QUẢ").size(10.5).strong().color(pal.ink_subtle));
+                        ui.add_space(3.0);
+                        egui::Frame::default()
+                            .fill(pal.code_bg)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                            .rounding(egui::Rounding::same(8.0))
+                            .inner_margin(egui::Margin::same(8.0))
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                                    for line in &self.batch_report {
+                                        ui.label(RichText::new(line).font(FontId::monospace(11.5)).color(pal.ink_muted));
+                                    }
+                                });
+                            });
                     }
-                    ui.separator();
+                    ui_tokens::soft_rule(ui, pal.hairline, 8.0);
                     ui.horizontal(|ui| {
                         let can_run = self.batch_cfg.out_docx || self.batch_cfg.out_html || self.batch_cfg.out_pdf;
-                        if ui.add_enabled(can_run, egui::Button::new(RichText::new("Bắt đầu xuất").strong().color(Color32::WHITE)).fill(accent(self.dark))).clicked() {
+                        if ui.add_enabled_ui(can_run, |ui| ui_tokens::primary_btn(ui, "Bắt đầu xuất", ac, dark)).inner.clicked() {
                             run_now = true;
                         }
-                        if ui.button("Mở thư mục kết quả").clicked() { open_out = true; }
-                        if ui.button("Đóng").clicked() { close_btn = true; }
+                        if ui.button("Mở thư mục kết quả").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { open_out = true; }
+                        if ui.button("Đóng").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { close_btn = true; }
                     });
                 });
             if close_btn { open = false; }

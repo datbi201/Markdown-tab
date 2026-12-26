@@ -28,6 +28,7 @@ mod icons;
 mod icons_data;
 mod media;
 mod syntax;
+mod ui_tokens;
 mod vn_tables;
 mod math;
 mod workspace;
@@ -39,7 +40,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 // ------------------------------------------------------------------ consts
 const APP_TITLE: &str = "Markdown Tabs";
-const VERSION: &str = "1.0.1-rust";
+const VERSION: &str = "1.1.0-rust";
 const IPC_PORT: u16 = 47655;
 const IPC_MAGIC: &str = "MDTABS/1";
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "txt"];
@@ -1433,14 +1434,14 @@ fn render_blocks(
             }
             Block::Heading(level, spans, off) => {
                 let size = match level {
-                    1 => 29.0,
-                    2 => 23.5,
-                    3 => 19.5,
-                    4 => 17.5,
-                    5 => 16.0,
-                    _ => 15.0,
+                    1 => 28.0,
+                    2 => 22.5,
+                    3 => 18.5,
+                    4 => 16.5,
+                    5 => 15.2,
+                    _ => 14.5,
                 };
-                ui.add_space(if *level <= 2 { 14.0 } else { 9.0 });
+                ui.add_space(if *level == 1 { 10.0 } else if *level == 2 { 16.0 } else { 10.0 });
                 let top_y = ui.cursor().min.y;
                 // Ghi nhan toa do Y cua tieu de de tu sang muc luc khi cuon
                 ui.ctx().data_mut(|d| {
@@ -1458,9 +1459,12 @@ fn render_blocks(
                 }
                 render_spans(ui, spans, size * zs, true, doc_dir, actions, id_seed, cache, false, zs);
                 if *level <= 2 {
-                    ui.separator();
+                    let pal = ui_tokens::palette(ui.visuals().dark_mode, is_sepia());
+                    let rule_col = if *level == 1 { pal.hairline_strong } else { pal.hairline };
+                    ui_tokens::soft_rule(ui, rule_col, 3.0);
+                } else {
+                    ui.add_space(3.0);
                 }
-                ui.add_space(4.0);
             }
             Block::Code(info, text) => {
                 *id_seed += 1;
@@ -1470,56 +1474,107 @@ fn render_blocks(
                     .data(|d| d.get_temp::<HashSet<u64>>(egui::Id::new("md-code-wrap-overrides")))
                     .map_or(false, |s| s.contains(&cid));
                 let dark = ui.visuals().dark_mode;
-                let bg = if dark { Color32::from_rgb(13, 17, 23) } else if is_sepia() { rgb(241, 233, 214) } else { Color32::from_rgb(246, 248, 250) };
-                let fg = if dark { Color32::from_rgb(230, 237, 243) } else if is_sepia() { rgb(59, 46, 30) } else { Color32::from_rgb(15, 23, 42) };
-                let bd = border_color(dark);
+                let sepia = is_sepia();
+                let pal = ui_tokens::palette(dark, sepia);
+                let ac = accent(dark);
+                let copied_id = egui::Id::new(("code-copied-at", cid));
+                let copied_at: Option<f64> = ui.ctx().data(|d| d.get_temp(copied_id));
+                let now = ui.input(|i| i.time);
+                let just_copied = copied_at.map_or(false, |t| now - t < 1.6);
+                if just_copied {
+                    ui.ctx().request_repaint_after(Duration::from_millis(200));
+                }
                 egui::Frame::default()
-                    .fill(bg)
-                    .stroke(egui::Stroke::new(1.0_f32, bd))
-                    .inner_margin(egui::Margin::same(12.0))
-                    .rounding(egui::Rounding::same(8.0))
+                    .fill(pal.code_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                    .inner_margin(egui::Margin::same(0.0))
+                    .rounding(egui::Rounding::same(10.0))
                     .show(ui, |ui| {
                         let cw = ui.available_width().max(60.0);
                         ui.set_min_width(cw);
                         ui.set_max_width(cw);
-                        ui.horizontal(|ui| {
-                            let lbl = if info.is_empty() { "CODE".to_string() } else { info.to_uppercase() };
-                            ui.label(RichText::new(lbl).size(11.0).strong().color(ui.visuals().weak_text_color()));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                if ui.add(egui::Button::new(RichText::new("Sao chép").size(11.0)).min_size(egui::vec2(0.0, 21.0))).clicked() {
-                                    ui.ctx().copy_text(text.trim_end_matches('\n').to_string());
-                                }
-                                let wlbl = if code_wrap { "Ngắt dòng: Bật" } else { "Ngắt dòng: Tắt" };
-                                if ui.add(egui::Button::new(RichText::new(wlbl).size(11.0)).min_size(egui::vec2(0.0, 21.0))).clicked() {
-                                    ui.ctx().data_mut(|d| {
-                                        let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-code-wrap-req")).unwrap_or_default();
-                                        v.push(cid);
-                                        d.insert_temp(egui::Id::new("md-code-wrap-req"), v);
+                        // Thanh tieu de mong ben trong the ma nguon (kieu Fragma-UI)
+                        egui::Frame::default()
+                            .fill(pal.code_header)
+                            .rounding(egui::Rounding { nw: 9.0, ne: 9.0, sw: 0.0, se: 0.0 })
+                            .inner_margin(egui::Margin::symmetric(12.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.set_min_width((cw - 24.0).max(40.0));
+                                ui.horizontal(|ui| {
+                                    let lbl = if info.is_empty() { "CODE".to_string() } else { info.to_uppercase() };
+                                    ui_tokens::badge_pill(ui, &lbl, pal.ink_muted, pal.surface_muted, Some(pal.hairline));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        let copy_lbl = if just_copied { "Đã chép ✓" } else { "Sao chép" };
+                                        let copy_col = if just_copied {
+                                            if dark { ui_tokens::STATUS_SAVED_DARK } else { ui_tokens::STATUS_SAVED_LIGHT }
+                                        } else {
+                                            ac
+                                        };
+                                        if ui_tokens::ghost_pill_btn(
+                                            ui,
+                                            copy_lbl,
+                                            "Sao chép toàn bộ khối mã",
+                                            just_copied,
+                                            copy_col,
+                                            dark,
+                                            sepia,
+                                        )
+                                        .clicked()
+                                        {
+                                            ui.ctx().copy_text(text.trim_end_matches('\n').to_string());
+                                            ui.ctx().data_mut(|d| d.insert_temp(copied_id, now));
+                                        }
+                                        let wlbl = if code_wrap { "Ngắt dòng: Bật" } else { "Ngắt dòng" };
+                                        if ui_tokens::ghost_pill_btn(
+                                            ui,
+                                            wlbl,
+                                            "Bật/tắt tự xuống dòng trong khối mã này",
+                                            code_wrap,
+                                            ac,
+                                            dark,
+                                            sepia,
+                                        )
+                                        .clicked()
+                                        {
+                                            ui.ctx().data_mut(|d| {
+                                                let mut v = d.get_temp::<Vec<u64>>(egui::Id::new("md-code-wrap-req")).unwrap_or_default();
+                                                v.push(cid);
+                                                d.insert_temp(egui::Id::new("md-code-wrap-req"), v);
+                                            });
+                                        }
                                     });
+                                });
+                            });
+                        let r = ui.available_rect_before_wrap();
+                        ui.painter().line_segment(
+                            [egui::pos2(r.left(), r.top()), egui::pos2(r.right(), r.top())],
+                            egui::Stroke::new(1.0_f32, pal.hairline),
+                        );
+                        egui::Frame::default()
+                            .inner_margin(egui::Margin::symmetric(14.0, 11.0))
+                            .show(ui, |ui| {
+                                let inner_cw = (cw - 28.0).max(40.0);
+                                ui.set_min_width(inner_cw);
+                                ui.set_max_width(inner_cw);
+                                let trimmed = text.trim_end_matches('\n').to_string();
+                                let mut job = syntax::highlight_to_job(&trimmed, info, 13.0 * zs, dark, sepia);
+                                job.wrap.break_anywhere = false;
+                                if code_wrap {
+                                    ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Wrap));
+                                } else {
+                                    job.wrap.max_width = f32::INFINITY;
+                                    egui::ScrollArea::horizontal()
+                                        .id_salt(("code-hscroll", cid))
+                                        .max_width(inner_cw)
+                                        .auto_shrink([false, true])
+                                        .show(ui, |ui| {
+                                            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+                                        });
                                 }
                             });
-                        });
-                        ui.add_space(4.0);
-                        let trimmed = text.trim_end_matches('\n').to_string();
-                        let mut job = syntax::highlight_to_job(&trimmed, info, 13.0 * zs, dark, is_sepia());
-                        // Sua loi B3: KHONG be chu giua tu; neu tat ngat dong thi cuon ngang cuc bo
-                        job.wrap.break_anywhere = false;
-                        let _ = fg;
-                        if code_wrap {
-                            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Wrap));
-                        } else {
-                            job.wrap.max_width = f32::INFINITY;
-                            egui::ScrollArea::horizontal()
-                                .id_salt(("code-hscroll", cid))
-                                .max_width(cw)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
-                                });
-                        }
                     });
-                ui.add_space(8.0);
+                ui.add_space(10.0);
             }
             Block::List { ordered, items } => {
                 for (i, item) in items.iter().enumerate() {
@@ -1613,14 +1668,15 @@ fn render_blocks(
                     };
                     let out = egui::Frame::default()
                         .fill(bg)
-                        .rounding(egui::Rounding { nw: 0.0, sw: 0.0, ne: 8.0, se: 8.0 })
-                        .inner_margin(egui::Margin { left: 16.0, right: 12.0, top: 9.0, bottom: 8.0 })
+                        .stroke(egui::Stroke::new(1.0_f32, bar.gamma_multiply(if dark { 0.30 } else { 0.22 })))
+                        .rounding(egui::Rounding { nw: 2.0, sw: 2.0, ne: 10.0, se: 10.0 })
+                        .inner_margin(egui::Margin { left: 16.0, right: 14.0, top: 10.0, bottom: 9.0 })
                         .show(ui, |ui| {
                             let qw = (ui.available_width() - 8.0).max(40.0);
                             ui.set_width(qw);
                             ui.set_max_width(qw);
-                            ui.label(RichText::new(format!("{}  {}", kind.icon(), kind.label())).size(13.0 * zs).strong().color(bar));
-                            ui.add_space(3.0);
+                            ui.label(RichText::new(format!("{}  {}", kind.icon(), kind.label())).size(12.8 * zs).strong().color(bar));
+                            ui.add_space(4.0);
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                             render_blocks(ui, &body, doc_dir, actions, id_seed, cache, zs, false);
                         });
@@ -1630,7 +1686,7 @@ fn render_blocks(
                         2.0,
                         bar,
                     );
-                    ui.add_space(8.0);
+                    ui.add_space(10.0);
                 } else {
                     let out = egui::Frame::default()
                         .inner_margin(egui::Margin { left: 16.0, right: 6.0, top: 2.0, bottom: 0.0 })
@@ -1662,10 +1718,11 @@ fn render_blocks(
                     Some(Align::Center) => egui::Layout::top_down(egui::Align::Center),
                     _ => egui::Layout::top_down(egui::Align::Min),
                 };
+                let pal = ui_tokens::palette(ui.visuals().dark_mode, is_sepia());
                 egui::Frame::default()
-                    .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                    .rounding(egui::Rounding::same(6.0))
-                    .inner_margin(egui::Margin::same(6.0))
+                    .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                    .rounding(egui::Rounding::same(10.0))
+                    .inner_margin(egui::Margin::symmetric(6.0, 8.0))
                     .show(ui, |ui| {
                         ui.set_width(inner_tbl_w);
                         ui.set_max_width(inner_tbl_w);
@@ -1677,7 +1734,7 @@ fn render_blocks(
                                         is_head: bool,
                                         striped: bool,
                                         id_seed: &mut u64| {
-                            let bg_idx = striped.then(|| ui.painter().add(egui::Shape::Noop));
+                            let bg_idx = (is_head || striped).then(|| ui.painter().add(egui::Shape::Noop));
                             let row_resp = ui.allocate_ui_with_layout(
                                 egui::vec2(inner_tbl_w, 0.0),
                                 egui::Layout::left_to_right(egui::Align::Min),
@@ -1696,7 +1753,7 @@ fn render_blocks(
                                                     render_spans(
                                                         ui,
                                                         cell,
-                                                        14.0 * zs,
+                                                        13.8 * zs,
                                                         is_head,
                                                         doc_dir,
                                                         actions,
@@ -1712,34 +1769,36 @@ fn render_blocks(
                                 },
                             );
                             if let Some(idx) = bg_idx {
-                                let r = row_resp.response.rect.expand2(egui::vec2(2.0, 1.0));
-                                let stripe_col = if ui.visuals().dark_mode {
-                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+                                let r = row_resp.response.rect.expand2(egui::vec2(2.0, if is_head { 2.5 } else { 1.0 }));
+                                let fill_col = if is_head {
+                                    pal.surface_muted
+                                } else if ui.visuals().dark_mode {
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 8)
                                 } else if is_sepia() {
-                                    egui::Color32::from_rgba_unmultiplied(120, 88, 44, 14)
+                                    egui::Color32::from_rgba_unmultiplied(120, 88, 44, 12)
                                 } else {
-                                    egui::Color32::from_rgba_unmultiplied(15, 23, 42, 9)
+                                    egui::Color32::from_rgba_unmultiplied(15, 23, 42, 7)
                                 };
                                 ui.painter().set(
                                     idx,
-                                    egui::Shape::rect_filled(r, egui::Rounding::same(3.0), stripe_col),
+                                    egui::Shape::rect_filled(r, egui::Rounding::same(if is_head { 6.0 } else { 4.0 }), fill_col),
                                 );
                             }
                         };
 
                         if !head.is_empty() {
                             draw_row(ui, head, true, false, id_seed);
-                            ui.separator();
+                            ui_tokens::soft_rule(ui, pal.hairline_strong, 2.0);
                         }
                         for (r_idx, row) in rows.iter().enumerate() {
                             draw_row(ui, row, false, r_idx % 2 == 1, id_seed);
                         }
                     });
-                ui.add_space(6.0);
+                ui.add_space(10.0);
             }
             Block::Rule => {
-                ui.separator();
-                ui.add_space(4.0);
+                let pal = ui_tokens::palette(ui.visuals().dark_mode, is_sepia());
+                ui_tokens::soft_rule(ui, pal.hairline, 8.0);
             }
             Block::Html(text) => {
                 // khoi HTML: hien noi dung that (chu, <br>, <img>) thay vi ma nguon
@@ -2833,15 +2892,10 @@ impl App {
 }
 
 // ------------------------------------------------------------------ theme
-pub const AMBER: Color32 = Color32::from_rgb(232, 147, 12);
+pub const AMBER: Color32 = Color32::from_rgb(217, 119, 6);
 
-/// Bon mau chu dao (ten, sang, toi). Nguoi dung chon trong Tro giup > Mau chu dao.
-pub const ACCENTS: [(&str, Color32, Color32); 4] = [
-    ("Xanh dương", Color32::from_rgb(37, 99, 235), Color32::from_rgb(96, 165, 250)),
-    ("Lục ngọc", Color32::from_rgb(5, 150, 105), Color32::from_rgb(52, 211, 153)),
-    ("Cam san hô", Color32::from_rgb(226, 78, 40), Color32::from_rgb(251, 146, 110)),
-    ("Tím", Color32::from_rgb(124, 58, 237), Color32::from_rgb(167, 139, 250)),
-];
+/// Bon mau chu dao (ten, sang, toi) — lay tu `ui_tokens::ACCENTS` (>= 4.5:1 voi chu tren nut).
+pub const ACCENTS: [(&str, Color32, Color32); 4] = ui_tokens::ACCENTS;
 static ACCENT_IDX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// 0 = Light, 1 = Sepia (Giay am), 2 = Dark
 static THEME_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -2869,17 +2923,23 @@ pub fn accent(dark: bool) -> Color32 {
 }
 
 pub fn rgb(r: u8, g: u8, b: u8) -> Color32 {
-    Color32::from_rgb(r, g, b)
+    ui_tokens::rgb(r, g, b)
 }
 
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    ui_tokens::mix(a, b, t)
 }
 
 /// Nen nhat pha mau chu dao (nut dang chon, hang dang tro).
 pub fn accent_soft(dark: bool) -> Color32 {
-    if dark { mix(chrome_fill(true), accent(true), 0.26) } else { mix(Color32::WHITE, accent(false), 0.13) }
+    let p = ui_tokens::palette(dark, is_sepia());
+    if dark {
+        mix(p.chrome, accent(true), 0.22)
+    } else if is_sepia() {
+        mix(p.paper, accent(false), 0.12)
+    } else {
+        mix(Color32::WHITE, accent(false), 0.11)
+    }
 }
 
 /// Mau bieu tuong theo nhom lenh: sac do (0..360) -> mau doc duoc tren nen hien tai.
@@ -2901,179 +2961,97 @@ pub fn hue_color(hue: f32, dark: bool) -> Color32 {
     Color32::from_rgb(((r + m) * 255.0) as u8, ((g + m) * 255.0) as u8, ((b + m) * 255.0) as u8)
 }
 
-/// Mau nen "chrome" (toolbar / tabbar / status / TOC) theo theme hien tai.
+/// Mau nen "chrome" (toolbar / status / TOC) theo theme hien tai.
 pub fn chrome_fill(dark: bool) -> Color32 {
-    if dark {
-        rgb(20, 26, 38)
-    } else if is_sepia() {
-        rgb(239, 231, 214)
-    } else {
-        rgb(244, 247, 252)
-    }
+    ui_tokens::palette(dark, is_sepia()).chrome
 }
 
 /// Mau nen dai phia sau cac tab (khac voi nen noi dung).
 pub fn tabstrip_fill(dark: bool) -> Color32 {
-    if dark {
-        rgb(11, 15, 23)
-    } else if is_sepia() {
-        rgb(228, 218, 198)
-    } else {
-        rgb(230, 236, 245)
-    }
+    ui_tokens::palette(dark, is_sepia()).tabstrip
 }
 
 /// Mau nen vung noi dung (khop panel_fill cua theme) - dung de lap day panel
 /// tranh vung "trong suot" lo nen den cua he dieu hanh.
 pub fn canvas_fill(dark: bool) -> Color32 {
-    if dark {
-        rgb(14, 19, 29)
-    } else if is_sepia() {
-        rgb(233, 224, 205)
-    } else {
-        rgb(236, 240, 246)
-    }
+    ui_tokens::palette(dark, is_sepia()).canvas
 }
 
 pub fn content_fill(dark: bool) -> Color32 {
-    if dark {
-        rgb(23, 32, 48)
-    } else if is_sepia() {
-        rgb(250, 244, 230)
-    } else {
-        Color32::WHITE
-    }
+    ui_tokens::palette(dark, is_sepia()).paper
 }
 
 pub fn border_color(dark: bool) -> Color32 {
-    if dark {
-        rgb(38, 50, 70)
-    } else if is_sepia() {
-        rgb(212, 197, 170)
-    } else {
-        rgb(212, 221, 233)
-    }
+    ui_tokens::palette(dark, is_sepia()).hairline
 }
 
 fn apply_theme(ctx: &egui::Context, dark: bool) {
     use egui::{Stroke, Style, TextStyle};
     let mut style = Style::default();
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let sepia = is_sepia();
+    let pal = ui_tokens::palette(dark, sepia);
     let ac = accent(dark);
     let soft = accent_soft(dark);
-    if dark {
-        v.window_fill = rgb(20, 25, 36);
-        v.panel_fill = content_fill(true);
-        v.faint_bg_color = rgb(28, 34, 47);
-        v.extreme_bg_color = rgb(11, 14, 21);
-        v.code_bg_color = rgb(13, 17, 23);
-        v.selection.bg_fill = mix(rgb(18, 22, 31), ac, 0.45);
-        v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.hyperlink_color = ac;
-        let border = border_color(true);
-        v.widgets.noninteractive.bg_fill = content_fill(true);
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, rgb(205, 213, 226));
-        v.widgets.inactive.bg_fill = rgb(78, 90, 112); // cung la mau tay nam thanh cuon
-        v.widgets.inactive.weak_bg_fill = rgb(30, 37, 52);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, rgb(232, 238, 248));
-        v.widgets.hovered.bg_fill = rgb(112, 126, 150);
-        v.widgets.hovered.weak_bg_fill = soft;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(border, ac, 0.5));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.widgets.active.bg_fill = ac;
-        v.widgets.active.weak_bg_fill = mix(soft, ac, 0.35);
-        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
-        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.widgets.open.bg_fill = rgb(28, 34, 47);
-        v.widgets.open.weak_bg_fill = soft;
-        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border);
-    } else if is_sepia() {
-        let paper = rgb(250, 244, 230);
-        let ink = rgb(59, 46, 30);
-        let border = border_color(false);
-        v.window_fill = paper;
-        v.panel_fill = paper;
-        v.faint_bg_color = rgb(239, 231, 214);
-        v.extreme_bg_color = paper;
-        v.code_bg_color = rgb(241, 233, 214);
-        v.selection.bg_fill = mix(paper, ac, 0.25);
-        v.selection.stroke = Stroke::new(1.0_f32, mix(ink, ac, 0.5));
-        v.hyperlink_color = ac;
-        v.widgets.noninteractive.bg_fill = paper;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, ink);
-        v.widgets.inactive.bg_fill = rgb(196, 180, 152);
-        v.widgets.inactive.weak_bg_fill = rgb(237, 228, 208);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, ink);
-        v.widgets.hovered.bg_fill = rgb(172, 154, 124);
-        v.widgets.hovered.weak_bg_fill = mix(paper, ac, 0.14);
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(border, ac, 0.5));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, ink);
-        v.widgets.active.bg_fill = ac;
-        v.widgets.active.weak_bg_fill = mix(paper, ac, 0.30);
-        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
-        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.widgets.open.bg_fill = rgb(237, 228, 208);
-        v.widgets.open.weak_bg_fill = mix(paper, ac, 0.14);
-        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border);
-    } else {
-        v.window_fill = Color32::WHITE;
-        v.panel_fill = Color32::WHITE;
-        v.faint_bg_color = rgb(242, 246, 252);
-        v.extreme_bg_color = Color32::WHITE;
-        v.code_bg_color = rgb(13, 17, 23);
-        v.selection.bg_fill = mix(Color32::WHITE, ac, 0.28);
-        v.selection.stroke = Stroke::new(1.0_f32, mix(Color32::BLACK, ac, 0.6));
-        v.hyperlink_color = ac;
-        let border = border_color(false);
-        v.widgets.noninteractive.bg_fill = Color32::WHITE;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, rgb(28, 34, 48));
-        v.widgets.inactive.bg_fill = rgb(190, 200, 218); // cung la mau tay nam thanh cuon
-        v.widgets.inactive.weak_bg_fill = rgb(238, 243, 251);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, rgb(28, 34, 48));
-        v.widgets.hovered.bg_fill = rgb(146, 160, 184);
-        v.widgets.hovered.weak_bg_fill = soft;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(border, ac, 0.5));
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, rgb(12, 16, 26));
-        v.widgets.active.bg_fill = ac;
-        v.widgets.active.weak_bg_fill = mix(soft, ac, 0.3);
-        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
-        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.widgets.open.bg_fill = rgb(238, 243, 251);
-        v.widgets.open.weak_bg_fill = soft;
-        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, border);
-    }
+    let on_ac = ui_tokens::on_accent(dark);
+
+    v.window_fill = pal.elevated;
+    v.panel_fill = pal.paper;
+    v.faint_bg_color = pal.surface_muted;
+    v.extreme_bg_color = if dark { pal.tabstrip } else { pal.paper };
+    v.code_bg_color = pal.code_bg;
+    v.selection.bg_fill = mix(pal.paper, ac, if dark { 0.38 } else { 0.22 });
+    v.selection.stroke = Stroke::new(1.0_f32, if dark { Color32::WHITE } else { mix(pal.ink, ac, 0.55) });
+    v.hyperlink_color = ac;
+    v.window_shadow = ui_tokens::popover_shadow(dark, sepia);
+    v.popup_shadow = ui_tokens::popover_shadow(dark, sepia);
+    v.window_stroke = Stroke::new(1.0_f32, pal.hairline);
+
+    v.widgets.noninteractive.bg_fill = pal.paper;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, pal.hairline);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, pal.ink);
+    v.widgets.inactive.bg_fill = if dark { rgb(74, 86, 108) } else if sepia { rgb(192, 176, 148) } else { rgb(186, 197, 214) };
+    v.widgets.inactive.weak_bg_fill = pal.surface_muted;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, pal.hairline);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, pal.ink);
+    v.widgets.hovered.bg_fill = if dark { rgb(104, 118, 142) } else if sepia { rgb(168, 150, 120) } else { rgb(148, 163, 184) };
+    v.widgets.hovered.weak_bg_fill = soft;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(pal.hairline_strong, ac, 0.45));
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, if dark { Color32::WHITE } else { pal.ink });
+    v.widgets.active.bg_fill = ac;
+    v.widgets.active.weak_bg_fill = mix(soft, ac, 0.30);
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ac);
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, on_ac);
+    v.widgets.open.bg_fill = pal.surface_muted;
+    v.widgets.open.weak_bg_fill = soft;
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, pal.hairline_strong);
+
     let rounding8 = egui::Rounding::same(8.0);
     v.widgets.noninteractive.rounding = rounding8;
     v.widgets.inactive.rounding = rounding8;
     v.widgets.hovered.rounding = rounding8;
     v.widgets.active.rounding = rounding8;
     v.widgets.open.rounding = rounding8;
-    v.window_rounding = egui::Rounding::same(12.0);
+    v.window_rounding = egui::Rounding::same(14.0);
     v.menu_rounding = egui::Rounding::same(10.0);
-    v.striped = true;
+    v.striped = false;
     v.slider_trailing_fill = true;
     style.visuals = v;
-    style.spacing.item_spacing = egui::vec2(9.0, 6.0);
-    style.spacing.button_padding = egui::vec2(11.0, 5.5);
-    style.spacing.window_margin = egui::Margin::same(10.0);
-    // Thanh cuon luon hien, chiem cho rieng (khong de len noi dung)
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    style.spacing.window_margin = egui::Margin::same(14.0);
+    // Thanh cuon tinh gon, chiem cho rieng (khong de len noi dung)
     style.spacing.scroll = egui::style::ScrollStyle::solid();
-    style.spacing.scroll.bar_width = 10.0;
-    style.spacing.scroll.dormant_background_opacity = 0.25;
-    style.spacing.scroll.dormant_handle_opacity = 0.55;
-    style.spacing.scroll.active_background_opacity = 0.4;
-    style.spacing.scroll.active_handle_opacity = 0.7;
+    style.spacing.scroll.bar_width = 9.0;
+    style.spacing.scroll.dormant_background_opacity = 0.16;
+    style.spacing.scroll.dormant_handle_opacity = 0.45;
+    style.spacing.scroll.active_background_opacity = 0.32;
+    style.spacing.scroll.active_handle_opacity = 0.72;
     style.spacing.interact_size.y = 28.0;
-    style.interaction.tooltip_delay = 0.25;
+    style.interaction.tooltip_delay = 0.22;
     style.text_styles.insert(TextStyle::Body, FontId::proportional(14.5));
-    style.text_styles.insert(TextStyle::Button, FontId::proportional(14.0));
-    style.text_styles.insert(TextStyle::Monospace, FontId::monospace(13.5));
+    style.text_styles.insert(TextStyle::Button, FontId::proportional(13.5));
+    style.text_styles.insert(TextStyle::Monospace, FontId::monospace(13.0));
     style.text_styles.insert(
         TextStyle::Heading,
         FontId::new(19.0, egui::FontFamily::Name("InterSemiBold".into())),
@@ -3975,19 +3953,30 @@ impl eframe::App for App {
             let mut toggle_sync = false;
             let mut toggle_math = false;
             let mut zoom_delta: i8 = 0;
+            let sp_pal = ui_tokens::palette(self.dark, is_sepia());
             egui::TopBottomPanel::bottom("statusbar")
                 .frame(
                     egui::Frame::default()
-                        .fill(chrome_fill(self.dark))
-                        .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
+                        .fill(sp_pal.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, sp_pal.hairline))
                         .inner_margin(egui::Margin::symmetric(12.0, 4.0)),
                 )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
                         if let Some(doc) = self.docs.get(self.active) {
-                            let (txt, col) = if doc.dirty() { ("Chưa lưu", AMBER) } else { ("Đã lưu", rgb(16, 163, 98)) };
-                            ui.label(RichText::new(format!("● {txt}")).color(col).strong().size(12.5));
-                            vsep(ui);
+                            let (txt, fg) = if doc.dirty() {
+                                ("● Chưa lưu", if self.dark { ui_tokens::STATUS_DIRTY_DARK } else { ui_tokens::STATUS_DIRTY_LIGHT })
+                            } else {
+                                ("● Đã lưu", if self.dark { ui_tokens::STATUS_SAVED_DARK } else { ui_tokens::STATUS_SAVED_LIGHT })
+                            };
+                            ui_tokens::badge_pill(
+                                ui,
+                                txt,
+                                fg,
+                                fg.gamma_multiply(if self.dark { 0.18 } else { 0.11 }),
+                                Some(fg.gamma_multiply(0.32)),
+                            );
                             let short_name = doc
                                 .path
                                 .as_ref()
@@ -3998,11 +3987,11 @@ impl eframe::App for App {
                                 .as_ref()
                                 .map(|p| p.display().to_string())
                                 .unwrap_or_else(|| "Chưa lưu vào đĩa".into());
-                            ui.add(egui::Label::new(RichText::new(short_name).size(12.5).color(ui.visuals().weak_text_color())).truncate())
+                            ui.add(egui::Label::new(RichText::new(short_name).size(12.0).color(sp_pal.ink_muted)).truncate())
                                 .on_hover_text(full_path);
                             if !self.status.is_empty() && !self.status.starts_with("Đã mở:") {
-                                vsep(ui);
-                                ui.add(egui::Label::new(RichText::new(&self.status).size(12.5).color(accent(self.dark))).truncate());
+                                ui.label(RichText::new("·").size(12.0).color(sp_pal.ink_subtle));
+                                ui.add(egui::Label::new(RichText::new(&self.status).size(12.0).color(accent(self.dark))).truncate());
                             }
                             let words = doc.text.split_whitespace().count();
                             let chars = doc.text.chars().count();
@@ -4010,51 +3999,87 @@ impl eframe::App for App {
                             let line = before.matches('\n').count() + 1;
                             let col_n = before.rsplit('\n').next().map(|s| s.chars().count()).unwrap_or(0) + 1;
                             let enc = doc.enc.label();
+                            let ac = accent(self.dark);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(format!("{enc} | Dòng {line}, Cột {col_n} | {words} từ · {chars} ký tự")).size(12.0).color(ui.visuals().weak_text_color()));
-                                vsep(ui);
-                                if ui.add(egui::Button::new(RichText::new("+").size(13.0)).frame(false).min_size(egui::vec2(18.0, 18.0)))
-                                    .on_hover_text("Phóng to (Ctrl++ hoặc Ctrl+Cuộn)")
-                                    .clicked()
-                                {
-                                    zoom_delta = 1;
-                                }
-                                if ui.add(egui::Button::new(RichText::new(format!("{:.0}%", self.zoom * 100.0)).size(12.0)).frame(false))
-                                    .on_hover_text("Đặt lại thu phóng 100% (Ctrl+0)")
-                                    .clicked()
-                                {
-                                    zoom_delta = 2;
-                                }
-                                if ui.add(egui::Button::new(RichText::new("−").size(13.0)).frame(false).min_size(egui::vec2(18.0, 18.0)))
-                                    .on_hover_text("Thu nhỏ (Ctrl+- hoặc Ctrl+Cuộn)")
-                                    .clicked()
-                                {
-                                    zoom_delta = -1;
-                                }
-                                vsep(ui);
-                                let s_lbl = if self.sync_scroll { "Cuộn đồng bộ" } else { "Cuộn độc lập" };
-                                let s_col = if self.sync_scroll { accent(self.dark) } else { ui.visuals().weak_text_color() };
-                                if ui.add(egui::Button::new(RichText::new(s_lbl).size(12.0).color(s_col)).frame(false))
-                                    .on_hover_text("Bật / tắt cuộn đồng bộ 2 chiều giữa Soạn thảo và Xem trước")
-                                    .clicked()
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(
+                                    RichText::new(format!("{enc} · Dòng {line}, Cột {col_n} · {words} từ · {chars} ký tự"))
+                                        .font(FontId::monospace(11.2))
+                                        .color(sp_pal.ink_subtle),
+                                );
+                                // Cum Zoom dang pill gon
+                                egui::Frame::default()
+                                    .fill(sp_pal.surface_muted)
+                                    .stroke(egui::Stroke::new(1.0_f32, sp_pal.hairline))
+                                    .rounding(egui::Rounding::same(7.0))
+                                    .inner_margin(egui::Margin::symmetric(3.0, 1.0))
+                                    .show(ui, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        if ui
+                                            .add(egui::Button::new(RichText::new("+").size(12.5).color(sp_pal.ink_muted)).frame(false).min_size(egui::vec2(18.0, 18.0)))
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text("Phóng to (Ctrl++ hoặc Ctrl+Cuộn)")
+                                            .clicked()
+                                        {
+                                            zoom_delta = 1;
+                                        }
+                                        if ui
+                                            .add(egui::Button::new(RichText::new(format!("{:.0}%", self.zoom * 100.0)).font(FontId::monospace(11.0)).color(sp_pal.ink)).frame(false).min_size(egui::vec2(38.0, 18.0)))
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text("Đặt lại thu phóng 100% (Ctrl+0)")
+                                            .clicked()
+                                        {
+                                            zoom_delta = 2;
+                                        }
+                                        if ui
+                                            .add(egui::Button::new(RichText::new("−").size(12.5).color(sp_pal.ink_muted)).frame(false).min_size(egui::vec2(18.0, 18.0)))
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text("Thu nhỏ (Ctrl+- hoặc Ctrl+Cuộn)")
+                                            .clicked()
+                                        {
+                                            zoom_delta = -1;
+                                        }
+                                    });
+                                let s_lbl = if self.sync_scroll { "Đồng bộ" } else { "Độc lập" };
+                                if ui_tokens::ghost_pill_btn(
+                                    ui,
+                                    s_lbl,
+                                    "Bật / tắt cuộn đồng bộ 2 chiều giữa Soạn thảo và Xem trước",
+                                    self.sync_scroll,
+                                    ac,
+                                    self.dark,
+                                    is_sepia(),
+                                )
+                                .clicked()
                                 {
                                     toggle_sync = true;
                                 }
-                                vsep(ui);
-                                let w_lbl = if self.word_wrap { "Wrap: Bật" } else { "Wrap: Tắt" };
-                                let w_col = if self.word_wrap { accent(self.dark) } else { ui.visuals().weak_text_color() };
-                                if ui.add(egui::Button::new(RichText::new(w_lbl).size(12.0).color(w_col)).frame(false))
-                                    .on_hover_text("Bật / tắt tự xuống dòng mềm trong khung Soạn thảo")
-                                    .clicked()
+                                let w_lbl = if self.word_wrap { "Wrap" } else { "No Wrap" };
+                                if ui_tokens::ghost_pill_btn(
+                                    ui,
+                                    w_lbl,
+                                    "Bật / tắt tự xuống dòng mềm trong khung Soạn thảo",
+                                    self.word_wrap,
+                                    ac,
+                                    self.dark,
+                                    is_sepia(),
+                                )
+                                .clicked()
                                 {
                                     toggle_wrap = true;
                                 }
-                                vsep(ui);
                                 let m_lbl = if self.math_mode_latex { "LaTeX" } else { "MathType" };
-                                let m_col = if self.math_mode_latex { AMBER } else { accent(self.dark) };
-                                if ui.add(egui::Button::new(RichText::new(m_lbl).size(12.0).strong().color(m_col)).frame(false))
-                                    .on_hover_text("Chuyển chế độ hiển thị công thức MathType / LaTeX cho tệp này (Alt+M)")
-                                    .clicked()
+                                let m_col = if self.math_mode_latex { AMBER } else { ac };
+                                if ui_tokens::ghost_pill_btn(
+                                    ui,
+                                    m_lbl,
+                                    "Chuyển chế độ hiển thị công thức MathType / LaTeX cho tệp này (Alt+M)",
+                                    true,
+                                    m_col,
+                                    self.dark,
+                                    is_sepia(),
+                                )
+                                .clicked()
                                 {
                                     toggle_math = true;
                                 }
@@ -4132,29 +4157,34 @@ impl eframe::App for App {
             } else {
                 (sw * 0.22).clamp(160.0, 248.0)
             };
+            let pal = ui_tokens::palette(self.dark, is_sepia());
             let toc_out = egui::SidePanel::left("toc")
                 .resizable(true)
                 .default_width(def_toc_w)
                 .width_range(140.0..=(sw * 0.42).clamp(160.0, 460.0))
                 .frame(
                     egui::Frame::default()
-                        .fill(chrome_fill(self.dark))
-                        .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
+                        .fill(pal.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
                         .inner_margin(egui::Margin::same(10.0)),
                 )
                 .show(ctx, |ui| {
+                    let ac = accent(self.dark);
+                    let tab_line_slot = ui.painter().add(egui::Shape::Noop);
+                    let mut active_tab_r = egui::Rect::NOTHING;
                     ui.horizontal(|ui| {
-                        let ac = accent(self.dark);
+                        ui.spacing_mut().item_spacing.x = 4.0;
                         for (idx, lbl) in [(0u8, "Mục lục"), (1u8, "Thư mục")] {
                             let sel = self.sidebar_tab == idx;
-                            let txt = RichText::new(lbl).size(13.0).color(if sel { ac } else { ui.visuals().weak_text_color() });
-                            let txt = if sel { txt.strong() } else { txt };
-                            let r = ui.add(egui::Button::new(txt).frame(false).min_size(egui::vec2(68.0, 26.0)));
+                            let txt = RichText::new(lbl)
+                                .size(12.5)
+                                .font(FontId::new(12.5, if sel { egui::FontFamily::Name("InterSemiBold".into()) } else { egui::FontFamily::Proportional }))
+                                .color(if sel { pal.ink } else { pal.ink_muted });
+                            let r = ui
+                                .add(egui::Button::new(txt).frame(false).min_size(egui::vec2(68.0, 26.0)))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
                             if sel {
-                                ui.painter().line_segment(
-                                    [egui::pos2(r.rect.left() + 4.0, r.rect.bottom()), egui::pos2(r.rect.right() - 4.0, r.rect.bottom())],
-                                    egui::Stroke::new(2.0_f32, ac),
-                                );
+                                active_tab_r = r.rect;
                             }
                             if r.clicked() {
                                 self.sidebar_tab = idx;
@@ -4164,7 +4194,9 @@ impl eframe::App for App {
                         if self.sidebar_tab == 0 {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let icon_lbl = if self.toc_all_collapsed { "▸" } else { "▾" };
-                                if ui.add(egui::Button::new(RichText::new(icon_lbl).size(12.0)).frame(false).min_size(egui::vec2(22.0, 22.0)))
+                                if ui
+                                    .add(egui::Button::new(RichText::new(icon_lbl).size(12.0).color(pal.ink_muted)).frame(false).min_size(egui::vec2(22.0, 22.0)))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
                                     .on_hover_text(if self.toc_all_collapsed { "Mở rộng tất cả nhánh" } else { "Thu gọn các mục con" })
                                     .clicked()
                                 {
@@ -4183,12 +4215,23 @@ impl eframe::App for App {
                             });
                         }
                     });
-                    ui.separator();
-                    ui.add_space(4.0);
+                    if active_tab_r != egui::Rect::NOTHING {
+                        let (sx, sw_l) = ui_tokens::smooth_slide(ctx, "sidebar-tab-line", active_tab_r.left() + 6.0, (active_tab_r.width() - 12.0).max(20.0));
+                        ui.painter().set(
+                            tab_line_slot,
+                            egui::Shape::rect_filled(
+                                egui::Rect::from_min_size(egui::pos2(sx, active_tab_r.bottom() - 1.0), egui::vec2(sw_l, 2.2)),
+                                1.1,
+                                ac,
+                            ),
+                        );
+                    }
+                    ui_tokens::soft_rule(ui, pal.hairline, 4.0);
                     if self.sidebar_tab == 0 {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.toc_filter)
                                 .hint_text("Lọc tiêu đề…")
+                                .margin(egui::Margin::symmetric(8.0, 5.0))
                                 .desired_width(f32::INFINITY),
                         );
                         ui.add_space(6.0);
@@ -4196,11 +4239,12 @@ impl eframe::App for App {
                         let mut goto: Option<usize> = None;
                         let mut toggle_branch: Option<usize> = None;
                         let active_off = self.active_toc_off;
-                        let ac = accent(self.dark);
                         if let Some(doc) = self.docs.get(self.active) {
                             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
                                 if doc.toc.is_empty() {
-                                    ui.label(RichText::new("(Chưa có tiêu đề)").color(ui.visuals().weak_text_color()));
+                                    ui.add_space(8.0);
+                                    ui.label(RichText::new("(Chưa có tiêu đề)").size(12.5).color(pal.ink_subtle));
                                 }
                                 let mut hide_after_level: u8 = u8::MAX;
                                 for (idx, e) in doc.toc.iter().enumerate() {
@@ -4224,23 +4268,33 @@ impl eframe::App for App {
                                     // Giu cho nen O PHIA SAU chu (truoc khi ve horizontal) de khong bao gio che mat chu!
                                     let bg_slot = ui.painter().add(egui::Shape::Noop);
                                     let bar_slot = ui.painter().add(egui::Shape::Noop);
+                                    let guide_slot = ui.painter().add(egui::Shape::Noop);
                                     let row_resp = ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 3.0;
                                         ui.add_space(indent);
                                         if has_child && q.is_empty() {
                                             let chev = if is_col { "▸" } else { "▾" };
-                                            if ui.add(egui::Button::new(RichText::new(chev).size(10.5).color(ui.visuals().weak_text_color())).frame(false).min_size(egui::vec2(14.0, 18.0))).clicked() {
+                                            if ui
+                                                .add(egui::Button::new(RichText::new(chev).size(10.5).color(pal.ink_subtle)).frame(false).min_size(egui::vec2(14.0, 20.0)))
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                .clicked()
+                                            {
                                                 toggle_branch = Some(idx);
                                             }
                                         } else {
                                             ui.add_space(14.0);
                                         }
-                                        let mut txt = RichText::new(&e.title).size(13.0);
+                                        let mut txt = RichText::new(&e.title).size(if e.level == 1 { 12.8 } else { 12.4 });
                                         if e.level == 1 || is_active {
-                                            txt = txt.font(FontId::new(13.0, egui::FontFamily::Name("InterSemiBold".into())));
+                                            txt = txt.font(FontId::new(if e.level == 1 { 12.8 } else { 12.4 }, egui::FontFamily::Name("InterSemiBold".into())));
                                         }
-                                        let base_ink = ui.visuals().text_color();
-                                        txt = txt.color(if is_active { mix(base_ink, ac, if self.dark { 0.72 } else { 0.55 }) } else { base_ink });
+                                        txt = txt.color(if is_active {
+                                            mix(pal.ink, ac, if self.dark { 0.65 } else { 0.45 })
+                                        } else if e.level >= 3 {
+                                            pal.ink_muted
+                                        } else {
+                                            pal.ink
+                                        });
                                         let r = ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click()));
                                         let r = r.on_hover_text(&e.title).on_hover_cursor(egui::CursorIcon::PointingHand);
                                         if r.clicked() {
@@ -4248,10 +4302,25 @@ impl eframe::App for App {
                                         }
                                         r
                                     });
-                                    let full_r = row_resp.response.rect.expand2(egui::vec2(3.0, 1.5));
+                                    let full_r = row_resp.response.rect.expand2(egui::vec2(4.0, 2.0));
+                                    if e.level >= 2 {
+                                        let gx = full_r.left() + 10.0;
+                                        ui.painter().set(
+                                            guide_slot,
+                                            egui::Shape::line_segment(
+                                                [egui::pos2(gx, full_r.top()), egui::pos2(gx, full_r.bottom())],
+                                                egui::Stroke::new(1.0_f32, pal.hairline),
+                                            ),
+                                        );
+                                    }
+                                    let hov_t = ui_tokens::smooth_hover(
+                                        ctx,
+                                        egui::Id::new(("toc-row-hov", idx, e.char_offset)),
+                                        row_resp.inner.hovered() && !is_active,
+                                    );
                                     if is_active {
-                                        let act_bg = ac.gamma_multiply(if self.dark { 0.22 } else { 0.12 });
-                                        ui.painter().set(bg_slot, egui::Shape::rect_filled(full_r, 5.0, act_bg));
+                                        let act_bg = ac.gamma_multiply(if self.dark { 0.20 } else { 0.11 });
+                                        ui.painter().set(bg_slot, egui::Shape::rect_filled(full_r, 6.0, act_bg));
                                         ui.painter().set(
                                             bar_slot,
                                             egui::Shape::rect_filled(
@@ -4260,9 +4329,9 @@ impl eframe::App for App {
                                                 ac,
                                             ),
                                         );
-                                    } else if row_resp.inner.hovered() {
-                                        let hov_bg = ac.gamma_multiply(if self.dark { 0.12 } else { 0.065 });
-                                        ui.painter().set(bg_slot, egui::Shape::rect_filled(full_r, 5.0, hov_bg));
+                                    } else if hov_t > 0.01 {
+                                        let hov_bg = ac.gamma_multiply(hov_t * (if self.dark { 0.12 } else { 0.065 }));
+                                        ui.painter().set(bg_slot, egui::Shape::rect_filled(full_r, 6.0, hov_bg));
                                     }
                                 }
                             });
@@ -4847,12 +4916,14 @@ impl eframe::App for App {
                             ui.style_mut().text_styles.insert(egui::TextStyle::Body, FontId::new(14.5, rfont.clone()));
                             ui.set_width(pv.viewport_w);
                             ui.set_max_width(pv.viewport_w);
+                            let pal = ui_tokens::palette(self.dark, is_sepia());
                             egui::Frame::default()
-                                .fill(content_fill(self.dark))
-                                .stroke(egui::Stroke::new(1.0_f32, border_color(self.dark)))
-                                .rounding(egui::Rounding::same(12.0))
-                                .outer_margin(egui::Margin { left: pv.outer_m, right: pv.outer_m, top: 14.0, bottom: 24.0 })
-                                .inner_margin(egui::Margin::symmetric(pv.pad_x, 24.0))
+                                .fill(pal.paper)
+                                .stroke(egui::Stroke::new(1.0_f32, pal.hairline))
+                                .shadow(ui_tokens::paper_shadow(self.dark, is_sepia()))
+                                .rounding(egui::Rounding::same(14.0))
+                                .outer_margin(egui::Margin { left: pv.outer_m, right: pv.outer_m, top: 16.0, bottom: 26.0 })
+                                .inner_margin(egui::Margin::symmetric(pv.pad_x, 28.0))
                                 .show(ui, |ui| {
                                     ui.set_width(pv.inner_w);
                                     ui.set_max_width(pv.inner_w);
@@ -4947,10 +5018,11 @@ impl eframe::App for App {
                         .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -34.0])
                         .show(ctx, |ui| {
                             egui::Frame::default()
-                                .fill(content_fill(self.dark))
-                                .stroke(egui::Stroke::new(1.0_f32, accent(self.dark)))
-                                .rounding(egui::Rounding::same(10.0))
-                                .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                                .fill(ui_tokens::palette(self.dark, is_sepia()).elevated)
+                                .stroke(egui::Stroke::new(1.0_f32, accent(self.dark).gamma_multiply(0.55)))
+                                .shadow(ui_tokens::popover_shadow(self.dark, is_sepia()))
+                                .rounding(egui::Rounding::same(12.0))
+                                .inner_margin(egui::Margin::symmetric(14.0, 10.0))
                                 .show(ui, |ui| {
                                     ui.label(RichText::new("Xem thử công thức").size(10.5).color(accent(self.dark)));
                                     let prev_flag = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("md-math-latex"))).unwrap_or(false);
