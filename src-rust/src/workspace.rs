@@ -562,12 +562,32 @@ pub fn search_in_folder(root: &Path, query: &str, max_hits: usize) -> Vec<Search
     hits
 }
 
+fn normalize_explorer_path(path: &Path) -> String {
+    let raw = path.to_string_lossy().replace('/', "\\");
+    let s = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let s = s.strip_suffix(r"\.").unwrap_or(s);
+    if s.len() > 3 {
+        s.trim_end_matches('\\').to_string()
+    } else {
+        s.to_string()
+    }
+}
+
 pub fn reveal_in_explorer(path: &Path) {
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.display()))
-            .spawn();
+        use std::os::windows::process::CommandExt;
+        let cleaned = normalize_explorer_path(path);
+        let is_dir = Path::new(&cleaned).is_dir();
+        let mut cmd = std::process::Command::new("explorer");
+        if is_dir {
+            // Mo thang thu muc (khong dung /select, vi Explorer se chon thu muc cha hoac ve Trang chu).
+            cmd.arg(&cleaned);
+        } else {
+            // Explorer tu tach `/select,"<duong dan>"`; dung raw_arg de tranh Rust boc ca `/select,` vao ngoac kep khi co khoang trang.
+            cmd.raw_arg(format!("/select,\"{cleaned}\""));
+        }
+        let _ = cmd.spawn();
     }
     #[cfg(not(windows))]
     {
@@ -626,5 +646,21 @@ mod tests {
         assert_eq!(added.lines().count(), 4, "{added}");
         let (col_added, _) = edit_markdown_table(tbl, 20, TableOp::AddColRight).unwrap();
         assert!(col_added.lines().next().unwrap().matches('|').count() == 4, "{col_added}");
+    }
+
+    #[test]
+    fn normalize_explorer_path_cleans_dot_and_slashes() {
+        assert_eq!(
+            normalize_explorer_path(Path::new(r"d:/My Projects/Markdown Tabs/exports/.")),
+            r"d:\My Projects\Markdown Tabs\exports"
+        );
+        assert_eq!(
+            normalize_explorer_path(Path::new(r"\\?\D:\My Projects\exports\")),
+            r"D:\My Projects\exports"
+        );
+        assert_eq!(
+            normalize_explorer_path(Path::new(r"D:\")),
+            r"D:\"
+        );
     }
 }

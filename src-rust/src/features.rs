@@ -2846,7 +2846,7 @@ impl App {
             }
             if open_out {
                 let _ = std::fs::create_dir_all(&self.batch_cfg.out_dir);
-                crate::workspace::reveal_in_explorer(&self.batch_cfg.out_dir.join("."));
+                crate::workspace::reveal_in_explorer(&self.batch_cfg.out_dir);
             }
             if run_now {
                 self.run_batch_export();
